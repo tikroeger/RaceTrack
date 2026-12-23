@@ -48,6 +48,7 @@
     crashRule: 'soft',
     assist: 1,
     features: true,
+    panelFolded: false,
     players: [
       { name: 'Player 1', type: 'human' },
       { name: 'Player 2', type: 'medium' },
@@ -232,6 +233,8 @@
     $('setup').hidden = true;
     $('race').hidden = false;
     $('dlg-results').open && $('dlg-results').close();
+    $('race').classList.toggle('folded', settings.panelFolded);
+    document.body.classList.toggle('board-only', settings.panelFolded);
     fitBoard(track);
     renderer.setTrack(track);
     const laps = settings.laps === 1 ? '1 lap' : settings.laps + ' laps';
@@ -246,6 +249,7 @@
     view.game = null;
     $('race').hidden = true;
     $('setup').hidden = false;
+    document.body.classList.remove('board-only');
     if ($('dlg-results').open) $('dlg-results').close();
     updateTrackSelection();
   }
@@ -317,10 +321,21 @@
 
   function render() { renderer.draw(view); }
 
+  function setFolded(folded) {
+    settings.panelFolded = folded;
+    saveSettings();
+    $('race').classList.toggle('folded', folded);
+    document.body.classList.toggle('board-only', folded);
+    const btn = $('btn-fold');
+    btn.setAttribute('aria-expanded', String(!folded));
+    btn.title = folded ? 'Show the side panel (P)' : 'Hide the side panel (P)';
+    if (game) { fitBoard(game.track); renderer.resize(); render(); }
+  }
+
   /** On narrow screens the board takes the track's own aspect ratio. */
   function fitBoard(track) {
     const wrap = document.querySelector('.board-wrap');
-    if (window.matchMedia('(max-width: 980px)').matches) {
+    if (window.matchMedia('(max-width: 980px)').matches && !settings.panelFolded) {
       const inner = wrap.clientWidth - 24;
       wrap.style.height = Math.round((inner * track.H) / track.W + 24) + 'px';
     } else {
@@ -357,6 +372,23 @@
   }
 
   // ---------------------------------------------------------- side panel
+
+  /** The compact turn strip shown on the board while the side panel is folded away. */
+  function updateMini() {
+    const mini = $('mini-banner');
+    const p = game.player;
+    if (game.over) {
+      const w = game.standings()[0];
+      mini.style.borderLeftColor = w.finished ? w.color : 'var(--ink)';
+      mini.innerHTML = w.finished ? `<b>${esc(w.name)} wins!</b>` : '<b>Race over</b>';
+      return;
+    }
+    mini.style.borderLeftColor = p.color;
+    const st = `lap ${Math.min(p.lap + 1, game.laps)}/${game.laps} · speed (${p.vx}, ${p.vy})`;
+    const head = p.type === 'human' && !view.anim ? `${esc(p.name)}, your move` : esc(p.name);
+    const note = p.type === 'human' && !view.anim ? surfaceNote(p) : '';
+    mini.innerHTML = `<b style="color:${p.color}">${head}</b> · ${st}${note ? `<div class="note">${note}</div>` : ''}`;
+  }
 
   function surfaceNote(p) {
     const s = E.surfaceAt(game.track, p.x, p.y);
@@ -399,6 +431,8 @@
         banner.innerHTML = `<div class="who" style="color:${p.color}">${esc(p.name)}</div><div class="what">${TYPE_SHORT[p.type]} is thinking… · ${lap}</div>`;
       }
     }
+
+    updateMini();
 
     $('standings').innerHTML = game.standings().map((q, i) => `
       <li class="${q === p && !game.over ? 'current' : ''}">
@@ -528,11 +562,13 @@
     if (e.target.closest('input, select, textarea')) return;
     if ($('race').hidden) return;
     if (e.code === 'KeyH') { showHint(); e.preventDefault(); return; }
+    if (e.code === 'KeyP') { setFolded(!settings.panelFolded); e.preventDefault(); return; }
     const k = KEYS[e.code];
     if (k) { pick(k[0], k[1]); e.preventDefault(); }
   });
 
   $('btn-start').addEventListener('click', startRace);
+  $('btn-fold').addEventListener('click', () => setFolded(!settings.panelFolded));
   $('btn-hint').addEventListener('click', showHint);
   $('btn-restart').addEventListener('click', newGame);
   $('btn-new').addEventListener('click', showSetup);

@@ -9,6 +9,7 @@ track drawn on squared paper, where all that matters is momentum.
 - Optional **track features**: oil, ice, gravel traps, boost pads, tyre stacks and a broken bridge to jump
 - Optional **driving aids**: mark moves that crash, or moves you can no longer recover from, plus a hint button
 - Mouse, touch, on-screen pad or keyboard (`Q W E / A S D / Z X C` or the number pad, `H` for a hint)
+- Fold the side panel away (button on the board, or `P`) for a bigger track
 
 ## Rules
 

@@ -70,8 +70,11 @@
     <section id="race" class="screen" hidden>
       <div class="board-wrap">
         <div class="board"><canvas id="board" aria-label="Race track"></canvas></div>
+        <div id="mini-banner" class="mini-banner" aria-live="polite"></div>
+        <button type="button" id="btn-fold" class="fold-btn" aria-controls="race-side" aria-expanded="true"
+          title="Hide the side panel (P)">&#x276F;</button>
       </div>
-      <aside class="race-side">
+      <aside class="race-side" id="race-side">
         <div id="turn-banner" class="turn-banner" aria-live="polite"></div>
 
         <div class="controls">
@@ -80,7 +83,7 @@
             <p>Pick one of the nine dots around the
               <b>ghost point</b> (where your car goes if you keep your speed).</p>
             <p class="keys">Keys: the 3&times;3 block <kbd>Q</kbd><kbd>W</kbd><kbd>E</kbd> &hellip; <kbd>Z</kbd><kbd>X</kbd><kbd>C</kbd>
-              or the number pad. <kbd>H</kbd> hint.</p>
+              or the number pad. <kbd>H</kbd> hint, <kbd>P</kbd> hide this panel.</p>
           </div>
         </div>
 
