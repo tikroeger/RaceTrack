@@ -8,6 +8,7 @@ track drawn on squared paper, where all that matters is momentum.
 - **11 tracks** from Easy to Expert, 1–3 laps, with a par (perfect-lap move count) and a local best time for each
 - Optional **track features**: oil, ice, gravel traps, boost pads, tyre stacks and a broken bridge to jump
 - Optional **car contact**: slipstream tows, bumping other cars, and a 3-lives crash rule
+- Optional **item boxes**: nitro, oil drops, mines, jammers and shields, on every track
 - Optional **driving aids**: mark moves that crash, or moves you can no longer recover from, plus a hint button
 - Mouse, touch, on-screen pad or keyboard (`Q W E / A S D / Z X C` or the number pad, `H` for a hint)
 - Fold the side panel away (button on the board, or `P`) for a bigger track
@@ -42,6 +43,22 @@ The solver models all of them, so the computer drivers, hints and par stay exact
 - **Bumping:** you may land on another car. It's shoved one square onwards and gains that speed; you lose one.
   A car shoved off the track crashes.
 - **3 lives** (crash rule): a crash costs a life and a turn; a bump costs both cars a life.
+
+## Item boxes (optional)
+
+Rows of **?** boxes sit across the track at each checkpoint and come back 3 rounds after
+being taken. Drive through one with empty hands to get an item, and use it before your
+move with `U`:
+
+| Item | Effect |
+| --- | --- |
+| ⚡ Nitro | This move you can steer by up to 2 squares each way |
+| 🛢️ Oil drop | Leaves an oil slick where you are (12 rounds) |
+| 💣 Mine | Left where you are; any car that drives over it crashes (20 rounds) |
+| 📡 Jammer | The nearest rival ahead (or behind) can't steer on their next move |
+| 🛡️ Shield | Passive: your next crash costs no turns or lives |
+
+Computer drivers use items too, and steer round mines and slicks.
 
 ## Playing / hosting
 

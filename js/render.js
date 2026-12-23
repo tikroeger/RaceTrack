@@ -424,6 +424,8 @@
       if (!game) return;
       const anim = view.anim;
 
+      this.drawItems(game, px);
+
       // Trails
       for (const p of game.players) {
         const moving = anim && (anim.player === p || (anim.bump && anim.bump.car === p));
@@ -454,11 +456,88 @@
         if (p.finished && !(anim && anim.player === p)) ctx.globalAlpha = 0.55;
         drawCar(ctx, x, y, hx, hy, p.color, px, p === cur && !game.over && !p.finished);
         ctx.globalAlpha = 1;
+        if (p.item === 'shield' && !p.finished) {
+          ctx.strokeStyle = 'rgba(40, 170, 230, 0.85)';
+          ctx.lineWidth = 2 * px;
+          ctx.beginPath(); ctx.arc(x, y, 0.6, 0, Math.PI * 2); ctx.stroke();
+        }
+        if (p.jammed) {
+          ctx.strokeStyle = '#d62828';
+          ctx.lineWidth = 2 * px;
+          ctx.beginPath();
+          for (let i = 0; i <= 6; i++) ctx.lineTo(x - 0.45 + i * 0.15, y - 0.75 + (i % 2 ? -0.12 : 0.12));
+          ctx.stroke();
+        }
       }
 
       // Move choices for the current human player, on top of the cars so bump targets stay visible
       if (view.options && !anim && !game.over) this.drawOptions(cur, view, px);
 
+    }
+
+    drawItems(game, px) {
+      const ctx = this.ctx;
+      if (!game.items) return;
+      // dropped oil slicks
+      for (const o of game.oils) {
+        if (o.until <= game.round) continue;
+        ctx.globalAlpha = o.from > game.round ? 0.45 : 0.85;
+        ctx.beginPath();
+        for (let i = 0; i <= 20; i++) {
+          const a = (i / 20) * Math.PI * 2, rr = o.r * (0.8 + 0.18 * Math.sin(a * 3 + o.x));
+          ctx.lineTo(o.x + Math.cos(a) * rr, o.y + Math.sin(a) * rr);
+        }
+        ctx.fillStyle = 'rgba(35, 30, 50, 0.7)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 120, 200, 0.6)';
+        ctx.lineWidth = 1.5 * px;
+        ctx.beginPath(); ctx.arc(o.x - 0.2, o.y - 0.2, o.r * 0.45, 3.4, 5.4); ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      // mines (faint until armed)
+      for (const m of game.mines) {
+        if (m.until <= game.round) continue;
+        ctx.globalAlpha = m.from > game.round ? 0.45 : 1;
+        ctx.strokeStyle = '#2b2a33';
+        ctx.lineWidth = 2 * px;
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          ctx.beginPath(); ctx.moveTo(m.x, m.y); ctx.lineTo(m.x + Math.cos(a) * 0.38, m.y + Math.sin(a) * 0.38); ctx.stroke();
+        }
+        ctx.beginPath(); ctx.arc(m.x, m.y, 0.24, 0, Math.PI * 2);
+        ctx.fillStyle = '#2b2a33'; ctx.fill();
+        ctx.beginPath(); ctx.arc(m.x, m.y, 0.09, 0, Math.PI * 2);
+        ctx.fillStyle = '#ff3b3b'; ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      // item boxes
+      for (const b of game.boxes) {
+        const on = game.boxActive(b);
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        ctx.rotate(Math.PI / 12);
+        ctx.beginPath();
+        roundRect(ctx, -0.32, -0.32, 0.64, 0.64, 0.1);
+        if (on) {
+          ctx.fillStyle = '#ffc93c';
+          ctx.fill();
+          ctx.lineWidth = 1.5 * px;
+          ctx.strokeStyle = '#a86b00';
+          ctx.stroke();
+          ctx.fillStyle = '#5a3a00';
+          ctx.font = `bold ${0.5}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('?', 0, 0.03);
+        } else {
+          ctx.setLineDash([2 * px, 2 * px]);
+          ctx.lineWidth = 1 * px;
+          ctx.strokeStyle = 'rgba(168, 107, 0, 0.5)';
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        ctx.restore();
+      }
     }
 
     drawTrail(p, trail, px) {
@@ -531,11 +610,12 @@
         ctx.setLineDash([]);
         ctx.globalAlpha = 1;
       }
-      // the 3x3 box of reachable squares
+      // the box of reachable squares (5x5 with nitro)
       ctx.strokeStyle = p.color;
       ctx.globalAlpha = 0.25;
       ctx.lineWidth = 1 * px;
-      ctx.strokeRect(gx - 1.5, gy - 1.5, 3, 3);
+      const reach = p.nitro ? 2.5 : 1.5;
+      ctx.strokeRect(gx - reach, gy - reach, reach * 2, reach * 2);
       ctx.globalAlpha = 1;
 
       const hover = view.hover;

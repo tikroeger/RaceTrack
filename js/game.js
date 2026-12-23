@@ -24,6 +24,12 @@
  *    A car shoved off the track crashes.
  *  - Damage (a crash rule): three lives; a crash costs one, a bump costs
  *    both cars one.
+ *
+ * Optional item boxes: rows of boxes across the track at the checkpoints.
+ * Driving through one empty-handed gives a random item, used before a move:
+ *  nitro (steer by up to 2 this move), oil (drop a slick), mine (drop a mine:
+ *  driving over it is a crash), jammer (the nearest rival can't steer next
+ *  move) and shield (passive: absorbs the next crash).
  */
 (function (root) {
   'use strict';
@@ -38,6 +44,24 @@
     damage: { label: '3 lives: lose one per crash or bump', skip: 1, back: true, damage: true },
   };
   const LIVES = 3;
+
+  const ITEMS = {
+    nitro: { label: 'Nitro', weight: 3, help: 'Steer by up to 2 squares this move.' },
+    oil: { label: 'Oil drop', weight: 2, help: 'Leave an oil slick where you are.' },
+    mine: { label: 'Mine', weight: 2, help: 'Leave a mine where you are. Driving over it is a crash.' },
+    jammer: { label: 'Jammer', weight: 1, help: 'The nearest rival can\'t steer on their next move.' },
+    shield: { label: 'Shield', weight: 2, help: 'Works by itself: your next crash costs you nothing.' },
+  };
+  const BOX_RESPAWN = 3;     // rounds until a box is back
+  const OIL_ROUNDS = 12;     // how long a dropped slick lasts
+  const MINE_ROUNDS = 20;
+
+  function distToSeg(px, py, ax, ay, bx, by) {
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    let t = l2 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    return { d: Math.hypot(ax + dx * t - px, ay + dy * t - py), t };
+  }
 
   /** The nearest of the 8 grid directions to a velocity (null when standing still). */
   function dir8(vx, vy) {
@@ -61,6 +85,10 @@
       this.crashRule = CRASH_RULES[opts.crashRule] ? opts.crashRule : 'soft';
       this.slipstream = !!opts.slipstream;
       this.bumping = !!opts.bumping;
+      this.items = !!opts.items;
+      this.rng = opts.rng || Math.random;
+      this.oils = [];
+      this.mines = [];
       this.players = opts.players.map((p, i) => {
         const g = track.startGrid[i];
         return {
@@ -71,8 +99,10 @@
           finished: false, finishTime: null, dnf: false,
           skip: 0, crashes: 0, moves: 0, turns: 0,
           lives: LIVES,
+          item: null, nitro: false, jammed: false,
         };
       });
+      this.boxes = this.items ? this._placeBoxes() : [];
       this.current = 0;
       this.round = 1;
       this.over = false;
@@ -96,25 +126,29 @@
       const out = [];
       const t = this.track;
       const jump = E.isRamp(t, p.x, p.y);
+      const k = p.nitro ? 2 : 1;
+      const slides = (p.vx || p.vy) && (p.jammed || this.oilAt(p.x, p.y));
       for (let ay = -1; ay <= 1; ay++) {
         for (let ax = -1; ax <= 1; ax++) {
-          const vx = p.vx + ax, vy = p.vy + ay;
+          const vx = p.vx + ax * k, vy = p.vy + ay * k;
           const x = p.x + vx, y = p.y + vy;
           const o = { ax, ay, vx, vy, x, y };
           const other = this.carAt(x, y, p);
           o.occupied = !!other;
-          o.locked = !E.accelAllowed(t, p.x, p.y, ax, ay, p.vx, p.vy);
+          o.locked = !E.accelAllowed(t, p.x, p.y, ax, ay, p.vx, p.vy) || (slides && (ax || ay));
           o.crash = !(E.isOnTrack(t, x, y) && E.segOK(t, p.x, p.y, x, y, jump));
           o.impact = o.crash ? E.exitPoint(t, p.x, p.y, x, y, jump) : null;
+          const mine = this._mineOn(p.x, p.y, o.crash ? o.impact.x : x, o.crash ? o.impact.y : y);
+          if (mine) { o.crash = true; o.mine = mine.m; o.impact = mine.at; }
           // velocity after landing (gravel and boost pads change it)
           const lv = o.crash ? { vx, vy } : E.landVelocity(t, x, y, vx, vy);
-          if (other && this.bumping && !o.crash) {
-            const d = dir8(vx, vy);
-            const bx = x + d.x, by = y + d.y;
+          const push = dir8(vx, vy);
+          if (other && this.bumping && !o.crash && push) {
+            const bx = x + push.x, by = y + push.y;
             if (!this.carAt(bx, by, p, other)) {
               o.occupied = false;
-              o.bump = { car: other, dx: d.x, dy: d.y, x: bx, y: by, off: !(E.isOnTrack(t, bx, by) && E.segOK(t, x, y, bx, by)) };
-              lv.vx -= d.x; lv.vy -= d.y;
+              o.bump = { car: other, dx: push.x, dy: push.y, x: bx, y: by, off: !(E.isOnTrack(t, bx, by) && E.segOK(t, x, y, bx, by)) };
+              lv.vx -= push.x; lv.vy -= push.y;
             }
           }
           if (this.slipstream && !o.crash && !o.bump) {
@@ -139,6 +173,14 @@
           else if (o.backwards) o.cost = BIG.backwards;
           else if (o.doomed) o.cost = BIG.doomed + Math.hypot(vx, vy);
           else o.cost = d + (forward ? 0 : this.lapMoves);
+          // a dropped oil slick: the next move is forced, so look one move further
+          if (!o.crash && !o.finishes && (lv.vx || lv.vy) && this.oilAt(x, y) && o.cost < BIG.doomed) {
+            const fx = x + lv.vx, fy = y + lv.vy;
+            const ok = E.isOnTrack(t, fx, fy) && E.segOK(t, x, y, fx, fy, E.isRamp(t, x, y));
+            const d2 = ok ? table(fx, fy, lv.vx, lv.vy) : E.INF;
+            if (d2 === E.INF) { o.doomed = true; o.cost = BIG.doomed + Math.hypot(vx, vy); }
+            else o.cost = Math.max(o.cost, d2 + 1 + (forward ? 0 : this.lapMoves));
+          }
           if (o.bump && o.cost < BIG.doomed) {
             if (CRASH_RULES[this.crashRule].damage) o.cost += p.lives <= 1 ? BIG.doomed : o.bump.off ? 0 : 3;
             else o.cost -= o.bump.off ? 3 : 0.5;
@@ -201,20 +243,24 @@
       const rule = CRASH_RULES[this.crashRule];
       if (opt.locked) throw new Error('Cannot steer like that here');
       const from = { x: p.x, y: p.y };
-      const vx = p.vx + ax, vy = p.vy + ay;
-      const tx = p.x + vx, ty = p.y + vy;
+      const { vx, vy } = opt;           // includes nitro
+      const tx = opt.x, ty = opt.y;
       const jump = E.isRamp(t, p.x, p.y);
 
       const ok = !opt.crash;
       const impact = opt.impact;
+      p.nitro = false;
+      p.jammed = false;
       const reach = ok ? { x: tx, y: ty } : impact;
       p.turns++;
       p.moves++;
       if (vx || vy) { const l = Math.hypot(vx, vy); p.hx = vx / l; p.hy = vy / l; }
 
       const ev = { player: p, from, ghost: { x: tx, y: ty }, crash: !ok, impact, laps: [], finished: false };
+      if (opt.mine) { ev.mine = opt.mine; this.mines = this.mines.filter((m) => m !== opt.mine); }
       ev.jumped = ok && jump && !E.segOK(t, p.x, p.y, tx, ty, false);
       this._checkpoints(p, from.x, from.y, reach.x, reach.y, ev);
+      if (this.items) this._collect(p, from, reach, ev);
 
       if (ok) {
         p.x = tx; p.y = ty; p.vx = opt.nvx; p.vy = opt.nvy;
@@ -238,6 +284,13 @@
     _penalize(p, ev) {
       const rule = CRASH_RULES[this.crashRule];
       p.crashes++;
+      if (p.item === 'shield' && !p.finished) {
+        p.item = null;
+        ev.shielded = true;
+        ev.skip = 0;
+        ev.lives = p.lives;
+        return;
+      }
       if (!p.finished) {
         if (rule.out) p.dnf = true;
         else {
@@ -307,6 +360,108 @@
       return best || { x: p.x, y: p.y };
     }
 
+    // ------------------------------------------------------------ items
+
+    _placeBoxes() {
+      const t = this.track, boxes = [], seen = new Set();
+      for (let j = 1; j < t.cps.length; j++) {
+        const c = t.cps[j], half = c.h - 1.6;
+        for (let l = -half; l <= half + 1e-9; l += Math.max(2.2, half)) {
+          const x = Math.round(c.cx + c.nx * l), y = Math.round(c.cy + c.ny * l);
+          const key = x + ',' + y;
+          if (seen.has(key) || !E.isOnTrack(t, x, y) || E.surfaceAt(t, x, y)) continue;
+          seen.add(key);
+          boxes.push({ x, y, back: 0 });
+        }
+      }
+      return boxes;
+    }
+
+    boxActive(b) { return b.back <= this.round; }
+
+    oilAt(x, y) {
+      return this.oils.some((o) => o.from <= this.round && o.until > this.round && Math.hypot(x - o.x, y - o.y) <= o.r);
+    }
+
+    activeMines() { return this.mines.filter((m) => m.from <= this.round && m.until > this.round); }
+
+    /** First armed mine on the way from a to b, if any. */
+    _mineOn(ax, ay, bx, by) {
+      let best = null;
+      for (const m of this.activeMines()) {
+        const r = distToSeg(m.x, m.y, ax, ay, bx, by);
+        if (r.d <= 0.5 && (!best || r.t < best.t)) best = { m, t: r.t, at: { x: ax + (bx - ax) * r.t, y: ay + (by - ay) * r.t } };
+      }
+      return best;
+    }
+
+    _collect(p, a, b, ev) {
+      for (const box of this.boxes) {
+        if (p.item || !this.boxActive(box)) continue;
+        if (distToSeg(box.x, box.y, a.x, a.y, b.x, b.y).d > 0.55) continue;
+        let r = this.rng() * Object.values(ITEMS).reduce((s, it) => s + it.weight, 0);
+        let item = 'nitro';
+        for (const [k, it] of Object.entries(ITEMS)) { r -= it.weight; if (r <= 0) { item = k; break; } }
+        p.item = item;
+        box.back = this.round + BOX_RESPAWN;
+        ev.pickup = item;
+      }
+    }
+
+    /** The rival a jammer hits: the nearest car ahead, or else the nearest behind. */
+    jamTarget(p = this.player) {
+      const mine = this.progress(p);
+      let best = null, bd = Infinity;
+      for (const q of this.activePlayers()) {
+        if (q === p) continue;
+        const d = this.progress(q) - mine;
+        const score = d >= 0 ? d : 1e6 - d;
+        if (score < bd) { bd = score; best = q; }
+      }
+      return best;
+    }
+
+    canUseItem(p = this.player) {
+      return !!p.item && p.item !== 'shield' && !p.nitro && !this.over && this.isActive(p) &&
+        !(p.item === 'jammer' && !this.jamTarget(p));
+    }
+
+    /** Use the current player's item (before their move). */
+    useItem() {
+      const p = this.player;
+      if (!this.canUseItem(p)) return null;
+      const item = p.item;
+      p.item = null;
+      const ev = { player: p, item };
+      if (item === 'nitro') p.nitro = true;
+      else if (item === 'oil') this.oils.push({ x: p.x, y: p.y, r: 1.3, from: this.round + 1, until: this.round + 1 + OIL_ROUNDS });
+      else if (item === 'mine') this.mines.push({ x: p.x, y: p.y, from: this.round + 1, until: this.round + 1 + MINE_ROUNDS, owner: p });
+      else if (item === 'jammer') { ev.target = this.jamTarget(p); ev.target.jammed = true; }
+      return ev;
+    }
+
+    /** Should a computer driver use its item now? Uses it and returns the event if so. */
+    aiUseItem(p = this.player) {
+      if (!this.canUseItem(p)) return null;
+      const item = p.item;
+      let go = false;
+      if (item === 'nitro') {
+        const plain = this.selectable(p);
+        p.nitro = true;
+        const boosted = this.selectable(p);
+        p.nitro = false;
+        const best = (l) => Math.min(...l.map((o) => o.cost));
+        go = boosted.length && best(boosted) < best(plain) - 0.5;
+      } else if (item === 'jammer') go = true;
+      else {
+        // drop oil or a mine when a rival is close behind
+        const me = this.progress(p);
+        go = this.activePlayers().some((q) => q !== p && me - this.progress(q) > 1 && me - this.progress(q) < 25);
+        if (p.type === 'easy') go = go || this.rng() < 0.2;
+      }
+      return go ? this.useItem() : null;
+    }
+
     /**
      * Pass the turn on. Players who must sit out a turn lose it here.
      * Returns the list of players who missed a turn.
@@ -351,7 +506,7 @@
     }
   }
 
-  const API = { Game, CRASH_RULES, AI_LEVELS, LIVES };
+  const API = { Game, CRASH_RULES, AI_LEVELS, LIVES, ITEMS };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.RTGame = API;
 })(typeof window !== 'undefined' ? window : globalThis);

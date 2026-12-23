@@ -5,7 +5,8 @@
   'use strict';
   const E = window.RTEngine;
   const { TRACKS, DIFFICULTY } = window.RTTracks;
-  const { Game, CRASH_RULES } = window.RTGame;
+  const { Game, CRASH_RULES, ITEMS } = window.RTGame;
+  const ITEM_ICONS = { nitro: '⚡', oil: '🛢️', mine: '💣', jammer: '📡', shield: '🛡️' };
   const { Renderer, drawThumb } = window.RTRender;
 
   const PLAYER_COLORS = ['#1d6fd8', '#e8590c', '#2a9d4b', '#8e44c9'];
@@ -50,6 +51,7 @@
     features: true,
     slipstream: false,
     bumping: false,
+    items: false,
     panelFolded: false,
     players: [
       { name: 'Player 1', type: 'human' },
@@ -173,6 +175,7 @@
     $('opt-features').checked = settings.features;
     $('opt-slipstream').checked = settings.slipstream;
     $('opt-bumping').checked = settings.bumping;
+    $('opt-items').checked = settings.items;
   }
 
   function saveSettings() { store.set('settings', settings); }
@@ -192,7 +195,7 @@
     drawThumbs();
     updateTrackSelection();
   });
-  for (const k of ['slipstream', 'bumping']) {
+  for (const k of ['slipstream', 'bumping', 'items']) {
     $('opt-' + k).addEventListener('change', (e) => { settings[k] = e.target.checked; saveSettings(); });
   }
   $('assist').addEventListener('change', (e) => {
@@ -233,8 +236,9 @@
     const { track, solver } = getTrack(settings.trackId);
     game = new Game(track, solver, {
       laps: settings.laps, crashRule: settings.crashRule, players: entrants,
-      slipstream: settings.slipstream, bumping: settings.bumping,
+      slipstream: settings.slipstream, bumping: settings.bumping, items: settings.items,
     });
+    $('item-slot').hidden = !settings.items;
     game.hadHumans = entrants.some((p) => p.type === 'human');
     view.game = game;
     view.anim = null;
@@ -287,8 +291,10 @@
     } else {
       busy = true;
       timer = setTimeout(() => {
+        const use = game.aiUseItem(p);
+        if (use) { describeUse(use); updateSide(); render(); }
         const o = game.chooseAI(p);
-        doMove(o.ax, o.ay);
+        timer = setTimeout(() => doMove(o.ax, o.ay), use && !fastForward() ? 350 : 0);
       }, fastForward() ? 40 : 320);
     }
     updateSide();
@@ -363,8 +369,32 @@
     $('log').prepend(li);
   }
 
+  function describeUse(u) {
+    const p = u.player;
+    if (u.item === 'nitro') log(`${who(p)} fires up the nitro! ⚡`);
+    else if (u.item === 'oil') log(`${who(p)} drops an oil slick. 🛢️`);
+    else if (u.item === 'mine') log(`${who(p)} lays a mine. 💣`);
+    else if (u.item === 'jammer') log(`${who(p)} jams ${who(u.target)}: no steering next move! 📡`);
+  }
+
+  function useItem() {
+    if (!game || busy || game.over || game.player.type !== 'human') return;
+    const u = game.useItem();
+    if (!u) return;
+    describeUse(u);
+    view.options = game.options(game.player);
+    view.hint = null;
+    view.hover = null;
+    updateSide();
+    render();
+  }
+
   function describe(ev) {
     const p = ev.player;
+    if (ev.pickup) log(`${who(p)} picks up ${ITEMS[ev.pickup].label === 'Oil drop' ? 'an oil drop' : 'a ' + ITEMS[ev.pickup].label.toLowerCase()} ${ITEM_ICONS[ev.pickup]}`);
+    if (ev.mine) log(`${who(p)} drives over a mine! 💣`);
+    if (ev.shielded) log(`${who(p)}'s shield takes the hit. 🛡️`);
+    if (ev.bump && ev.bump.shielded) log(`${who(ev.bump.car)}'s shield takes the hit. 🛡️`);
     if (ev.jumped) log(`${who(p)} flies over the gap!`);
     if (ev.tow) log(`${who(p)} catches ${who(ev.tow)}'s slipstream: +1 speed.`);
     if (ev.bump) {
@@ -381,7 +411,7 @@
     } else {
       for (const l of ev.laps) log(`${who(p)} completes lap ${l} of ${game.laps}.`);
     }
-    if (ev.crash && !ev.finished) {
+    if (ev.crash && !ev.finished && !ev.shielded) {
       const speed = Math.hypot(ev.ghost.x - ev.from.x, ev.ghost.y - ev.from.y).toFixed(1);
       if (ev.dnf) log(`${who(p)} hits the wall at speed ${speed} and is out of the race.`);
       else if (game.crashRule === 'damage') log(`${who(p)} crashes at speed ${speed}: ${ev.lives} ${ev.lives === 1 ? 'life' : 'lives'} left, misses a turn.`);
@@ -405,12 +435,15 @@
     const st = `lap ${Math.min(p.lap + 1, game.laps)}/${game.laps} · speed (${p.vx}, ${p.vy})`;
     const head = p.type === 'human' && !view.anim ? `${esc(p.name)}, your move` : esc(p.name);
     const note = p.type === 'human' && !view.anim ? surfaceNote(p) : '';
-    mini.innerHTML = `<b style="color:${p.color}">${head}</b> · ${st}${note ? `<div class="note">${note}</div>` : ''}`;
+    const item = game.items && p.type === 'human' && (p.item || p.nitro)
+      ? ` · ${p.nitro ? '⚡ nitro on' : ITEM_ICONS[p.item] + ' ' + ITEMS[p.item].label + (p.item === 'shield' ? '' : ' (U)')}` : '';
+    mini.innerHTML = `<b style="color:${p.color}">${head}</b> · ${st}${item}${note ? `<div class="note">${note}</div>` : ''}`;
   }
 
   function surfaceNote(p) {
     const s = E.surfaceAt(game.track, p.x, p.y);
-    if (s === E.SURF.oil && (p.vx || p.vy)) return 'You\'re on oil: no steering this turn!';
+    if (p.jammed && (p.vx || p.vy)) return 'You\'ve been jammed: no steering this turn!';
+    if ((s === E.SURF.oil || game.oilAt(p.x, p.y)) && (p.vx || p.vy)) return 'You\'re on oil: no steering this turn!';
     if (s === E.SURF.ice) return 'You\'re on ice: no diagonal steering.';
     if (s === E.SURF.ramp) return 'You\'re on the ramp: fast enough and you fly over the gap.';
     return '';
@@ -457,14 +490,29 @@
       <li class="${q === p && !game.over ? 'current' : ''}">
         <span class="pos">${q.dnf ? '–' : i + 1}</span>
         <span class="dot" style="background:${q.color}"></span>
-        <span><div class="nm">${esc(q.name)}<small>${TYPE_SHORT[q.type]}</small></div>
+        <span><div class="nm">${esc(q.name)}${q.item ? `<span class="it" title="${ITEMS[q.item].label}">${ITEM_ICONS[q.item]}</span>` : ''}<small>${TYPE_SHORT[q.type]}</small></div>
         <div class="st">${statusLine(q)}</div></span>
       </li>`).join('');
 
     updatePad();
+    updateItemSlot();
     const human = !game.over && p.type === 'human' && !busy;
     $('btn-hint').disabled = !human || view.assist === 0;
     canvas.classList.toggle('pick', human);
+  }
+
+  function updateItemSlot() {
+    if (!game.items) return;
+    const p = game.player;
+    const slot = $('item-slot');
+    const it = p.item ? ITEMS[p.item] : null;
+    slot.classList.toggle('empty', !it && !p.nitro);
+    $('item-icon').textContent = p.nitro ? '⚡' : it ? ITEM_ICONS[p.item] : '?';
+    $('item-name').textContent = p.nitro ? 'Nitro on!' : it ? it.label : 'No item';
+    $('item-help').textContent = p.nitro ? 'This move you can steer by up to 2 squares.' : it ? it.help : 'Drive through a ? box to get one.';
+    const human = !game.over && p.type === 'human' && !busy;
+    $('btn-use').hidden = !it || p.item === 'shield';
+    $('btn-use').disabled = !human || !game.canUseItem(p);
   }
 
   function renderPad() {
@@ -584,6 +632,7 @@
     if ($('race').hidden) return;
     if (e.code === 'KeyH') { showHint(); e.preventDefault(); return; }
     if (e.code === 'KeyP') { setFolded(!settings.panelFolded); e.preventDefault(); return; }
+    if (e.code === 'KeyU') { useItem(); e.preventDefault(); return; }
     const k = KEYS[e.code];
     if (k) { pick(k[0], k[1]); e.preventDefault(); }
   });
@@ -591,6 +640,7 @@
   $('btn-start').addEventListener('click', startRace);
   $('btn-fold').addEventListener('click', () => setFolded(!settings.panelFolded));
   $('btn-hint').addEventListener('click', showHint);
+  $('btn-use').addEventListener('click', useItem);
   $('btn-restart').addEventListener('click', newGame);
   $('btn-new').addEventListener('click', showSetup);
   $('btn-results-again').addEventListener('click', () => { $('dlg-results').close(); newGame(); });
