@@ -9,6 +9,13 @@
  * Widths are full track widths in grid units and blend smoothly to the
  * optional end width. The path should end where it started; small gaps are
  * spread out automatically. Run `node tools/check-tracks.js` after editing.
+ *
+ * Track features (optional in the race rules) are placed at the current
+ * turtle position:
+ *   ['F', type, { fwd, lat, r }]        a disc (fwd/lat offsets: ahead / to the right)
+ *   ['F', type, { fwd, lat, len, w }]   a band across the road (w defaults to full width)
+ * Types: oil, ice, gravel, boost (pushes along the road, or opts.dir = [dx, dy]),
+ *        pillar (solid), ramp + chasm (a gap that can only be jumped from the ramp).
  */
 (function (root) {
   'use strict';
@@ -107,6 +114,72 @@
         ['S', 10], ['R', 90, 3], ['S', 4], ['L', 180, 3], ['S', 4], ['R', 90, 3],
         ['S', 8], ['R', 90, 3], ['S', 4], ['L', 180, 3], ['S', 4], ['R', 90, 3],
         ['S', 10], ['R', 90, 4], ['S', 20], ['R', 90, 4],
+      ],
+    },
+
+    // ---------------------------------------------------- tracks with features
+    {
+      id: 'harbour',
+      name: 'Harbour Slick',
+      difficulty: 2,
+      blurb: 'Boost pads along the quay, and oil spilt right where you want to brake.',
+      width: 6,
+      path: [
+        ['S', 6], ['F', 'boost', { len: 2, fwd: 2 }], ['S', 24],
+        ['F', 'oil', { r: 1.8, lat: -1.4, fwd: -1 }],
+        ['R', 90, 6], ['S', 8], ['R', 90, 6], ['S', 4],
+        ['F', 'oil', { r: 1.6, lat: 1.2, fwd: 3 }],
+        ['L', 90, 5], ['S', 6], ['R', 90, 5],
+        ['S', 6], ['F', 'boost', { len: 2, w: 3, lat: -1.4 }], ['S', 10],
+        ['R', 90, 6], ['S', 8], ['F', 'boost', { len: 2 }], ['S', 14], ['R', 90, 6],
+      ],
+    },
+    {
+      id: 'frozen',
+      name: 'Frozen Lake',
+      difficulty: 3,
+      blurb: 'The big bend is sheet ice: no diagonal steering. Gravel traps catch the brave.',
+      width: 5.5,
+      path: [
+        ['S', 20], ['F', 'ice', { r: 11, lat: 8 }], ['R', 180, 8], ['S', 8],
+        ['F', 'gravel', { r: 2.3, fwd: 6, lat: -4.5 }],
+        ['L', 180, 4.5], ['S', 16],
+        ['F', 'gravel', { r: 2.4, fwd: 7, lat: -1 }],
+        ['R', 90, 5], ['S', 4], ['R', 90, 5],
+        ['S', 18], ['F', 'ice', { len: 9, fwd: 4.5 }], ['S', 10],
+        ['R', 90, 7], ['S', 25], ['R', 90, 7],
+      ],
+    },
+    {
+      id: 'bridge',
+      name: 'Bridge Out',
+      difficulty: 3,
+      blurb: 'The bridge is down: hit the ramp fast enough to fly the gap, then slalom the tyre stacks.',
+      width: 5,
+      path: [
+        ['S', 30], ['R', 90, 6],
+        ['S', 8], ['F', 'ramp', { len: 6, fwd: 3 }], ['F', 'chasm', { len: 3, fwd: 7.5 }], ['S', 14],
+        ['R', 90, 6],
+        ['S', 4], ['F', 'pillar', { r: 1, lat: 1.3 }],
+        ['S', 6], ['F', 'pillar', { r: 1, lat: -1.3 }],
+        ['S', 6], ['F', 'pillar', { r: 1, lat: 1.3 }],
+        ['S', 14], ['R', 90, 6], ['S', 22], ['R', 90, 6],
+      ],
+    },
+    {
+      id: 'pinball',
+      name: 'Pinball Park',
+      difficulty: 2,
+      blurb: 'A wide arena full of bumpers. Pick a lane, grab a boost, mind the posts.',
+      width: 11,
+      path: [
+        ['S', 5], ['F', 'boost', { len: 2, w: 4, lat: -3 }], ['S', 5],
+        ['F', 'pillar', { r: 1.6 }], ['S', 10],
+        ['R', 90, 8], ['S', 5],
+        ['F', 'pillar', { r: 1.2, lat: 2.6 }], ['F', 'pillar', { r: 1.2, lat: -2.6 }], ['S', 5],
+        ['R', 90, 8], ['S', 5], ['F', 'boost', { len: 2, w: 4, lat: 3 }], ['S', 5],
+        ['F', 'pillar', { r: 2 }], ['S', 10],
+        ['R', 90, 8], ['S', 5], ['F', 'oil', { r: 1.8, lat: -2.5 }], ['S', 5], ['R', 90, 8],
       ],
     },
   ];

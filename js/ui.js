@@ -47,6 +47,7 @@
     laps: 1,
     crashRule: 'soft',
     assist: 1,
+    features: true,
     players: [
       { name: 'Player 1', type: 'human' },
       { name: 'Player 2', type: 'medium' },
@@ -62,12 +63,25 @@
   // ---------------------------------------------------------- track cache
 
   const cache = {};
-  function getTrack(id) {
-    if (!cache[id]) {
-      const track = E.buildTrack(TRACKS.find((t) => t.id === id));
-      cache[id] = { track, solver: E.solve(track) };
+  function getTrack(id, features = settings.features) {
+    const key = id + (features ? '' : ':plain');
+    if (!cache[key]) {
+      const track = E.buildTrack(TRACKS.find((t) => t.id === id), { features });
+      cache[key] = { track, solver: E.solve(track) };
     }
-    return cache[id];
+    return cache[key];
+  }
+
+  const FEATURE_NAMES = { boost: 'boost pads', oil: 'oil', ice: 'ice', gravel: 'gravel', pillar: 'tyre stacks', ramp: 'jump' };
+  function featureList(def) {
+    const set = new Set(def.path.filter((c) => c[0] === 'F').map((c) => c[1]));
+    return Object.keys(FEATURE_NAMES).filter((k) => set.has(k)).map((k) => FEATURE_NAMES[k]);
+  }
+
+  /** Records depend on the track, the laps and whether its features were on. */
+  function recordKey(id, laps) {
+    const def = TRACKS.find((t) => t.id === id);
+    return id + ':' + laps + (featureList(def).length && !settings.features ? ':plain' : '');
   }
 
   // ------------------------------------------------------------ setup UI
@@ -87,13 +101,20 @@
           <div class="name-row"><span class="name">${esc(def.name)}</span>
             <span class="diff diff-${def.difficulty}">${DIFFICULTY[def.difficulty]}</span></div>
           <div class="blurb">${esc(def.blurb)}</div>
+          ${featureList(def).length ? `<div class="chips">${featureList(def).map((f) => `<span class="chip">${f}</span>`).join('')}</div>` : ''}
           <div class="stats"><span>Par <b class="par">…</b> moves/lap</span><span class="rec"></span></div>
         </div>`;
       card.addEventListener('click', () => { settings.trackId = def.id; saveSettings(); updateTrackSelection(); });
       list.appendChild(card);
     }
     updateTrackSelection();
-    // Draw previews one at a time so the page appears immediately.
+    drawThumbs();
+  }
+
+  /** Draw previews one at a time so the page appears immediately. */
+  function drawThumbs() {
+    const list = $('track-list');
+    list.classList.toggle('plain', !settings.features);
     let i = 0;
     (function next() {
       if (i >= TRACKS.length) return;
@@ -109,7 +130,7 @@
   function updateTrackSelection() {
     for (const card of document.querySelectorAll('.track-card')) {
       card.setAttribute('aria-selected', card.dataset.id === settings.trackId ? 'true' : 'false');
-      const rec = records[card.dataset.id + ':' + settings.laps];
+      const rec = records[recordKey(card.dataset.id, settings.laps)];
       card.querySelector('.rec').innerHTML = rec
         ? `Best (${settings.laps} lap${settings.laps > 1 ? 's' : ''}) <b>${rec.time.toFixed(1)}</b> by ${esc(rec.name)}`
         : '';
@@ -146,6 +167,7 @@
     const sel = $('crash-rule');
     sel.innerHTML = Object.entries(CRASH_RULES).map(([k, r]) => `<option value="${k}"${k === settings.crashRule ? ' selected' : ''}>${r.label}</option>`).join('');
     $('assist').value = String(settings.assist);
+    $('opt-features').checked = settings.features;
   }
 
   function saveSettings() { store.set('settings', settings); }
@@ -159,6 +181,12 @@
     updateTrackSelection();
   });
   $('crash-rule').addEventListener('change', (e) => { settings.crashRule = e.target.value; saveSettings(); });
+  $('opt-features').addEventListener('change', (e) => {
+    settings.features = e.target.checked;
+    saveSettings();
+    drawThumbs();
+    updateTrackSelection();
+  });
   $('assist').addEventListener('change', (e) => {
     settings.assist = Number(e.target.value);
     saveSettings();
@@ -267,7 +295,7 @@
     const dur = fastForward() ? 90 : Math.min(520, 200 + len * 30);
     animate(p, ev, dur, () => {
       const skipped = game.advance();
-      for (const s of skipped) log(`${who(s)} is stuck in the gravel and misses a turn.`);
+      for (const s of skipped) log(`${who(s)} sits out a turn.`);
       beginTurn();
     });
   }
@@ -312,6 +340,10 @@
 
   function describe(ev) {
     const p = ev.player;
+    if (ev.jumped) log(`${who(p)} flies over the gap!`);
+    if (ev.surface === E.SURF.boost) log(`${who(p)} hits a boost pad.`);
+    else if (ev.surface === E.SURF.gravel) log(`${who(p)} beaches it in the gravel.`);
+    else if (ev.surface === E.SURF.oil && (p.vx || p.vy)) log(`${who(p)} slides onto oil.`);
     if (ev.finished) {
       log(`${who(p)} takes the chequered flag after ${p.finishTime.toFixed(1)} moves!`);
     } else {
@@ -325,6 +357,14 @@
   }
 
   // ---------------------------------------------------------- side panel
+
+  function surfaceNote(p) {
+    const s = E.surfaceAt(game.track, p.x, p.y);
+    if (s === E.SURF.oil && (p.vx || p.vy)) return 'You\'re on oil: no steering this turn!';
+    if (s === E.SURF.ice) return 'You\'re on ice: no diagonal steering.';
+    if (s === E.SURF.ramp) return 'You\'re on the ramp: fast enough and you fly over the gap.';
+    return '';
+  }
 
   function statusLine(p) {
     if (p.finished) return `<span class="good">Finished in ${p.finishTime.toFixed(1)}</span> · ${p.crashes} crash${p.crashes === 1 ? '' : 'es'}`;
@@ -352,7 +392,9 @@
       if (view.anim) {
         banner.innerHTML = `<div class="who" style="color:${p.color}">${esc(p.name)}</div><div class="what">${lap} · ${speed}</div>`;
       } else if (p.type === 'human') {
-        banner.innerHTML = `<div class="who" style="color:${p.color}">${esc(p.name)}, your move</div><div class="what">${lap} · ${speed}</div>`;
+        const note = surfaceNote(p);
+        banner.innerHTML = `<div class="who" style="color:${p.color}">${esc(p.name)}, your move</div><div class="what">${lap} · ${speed}</div>` +
+          (note ? `<div class="note">${note}</div>` : '');
       } else {
         banner.innerHTML = `<div class="who" style="color:${p.color}">${esc(p.name)}</div><div class="what">${TYPE_SHORT[p.type]} is thinking… · ${lap}</div>`;
       }
@@ -384,7 +426,10 @@
         b.dataset.ay = ay;
         b.setAttribute('aria-label', ax === 0 && ay === 0 ? 'Keep speed' : 'Steer ' + ARROWS[ax + ',' + ay]);
         b.addEventListener('click', () => pick(ax, ay));
-        b.addEventListener('mouseenter', () => { if (view.options) { view.hover = findOption(ax, ay); render(); } });
+        b.addEventListener('mouseenter', () => {
+          const o = findOption(ax, ay);
+          if (o && !o.locked) { view.hover = o; render(); }
+        });
         b.addEventListener('mouseleave', () => { view.hover = null; render(); });
         pad.appendChild(b);
       }
@@ -398,7 +443,7 @@
   function updatePad() {
     for (const b of $('pad').children) {
       const o = findOption(Number(b.dataset.ax), Number(b.dataset.ay));
-      b.disabled = !o || busy || o.occupied;
+      b.disabled = !o || busy || o.occupied || o.locked;
       b.classList.toggle('crash', !!o && o.crash && view.assist >= 1);
       b.classList.toggle('doomed', !!o && o.doomed && view.assist >= 2);
       b.classList.toggle('hint', !!o && !!view.hint && view.hint.ax === o.ax && view.hint.ay === o.ay);
@@ -408,7 +453,7 @@
   function pick(ax, ay) {
     if (!game || busy || game.over || game.player.type !== 'human') return;
     const o = findOption(ax, ay);
-    if (!o || o.occupied) return;
+    if (!o || o.occupied || o.locked) return;
     doMove(ax, ay);
   }
 
@@ -426,7 +471,7 @@
       <td>${p.crashes}</td></tr>`).join('');
 
     // Track records (human drivers only).
-    const key = track.id + ':' + game.laps;
+    const key = recordKey(track.id, game.laps);
     const best = st.filter((p) => p.finished && p.type === 'human')[0];
     let note = '';
     if (best) {
@@ -461,7 +506,7 @@
   canvas.addEventListener('mousemove', (e) => {
     if (!view.options || busy) return;
     const o = optionAt(e);
-    if (o !== view.hover) { view.hover = o && !o.occupied ? o : null; render(); }
+    if (o !== view.hover) { view.hover = o && !o.occupied && !o.locked ? o : null; render(); }
   });
   canvas.addEventListener('mouseleave', () => { if (view.hover) { view.hover = null; render(); } });
   canvas.addEventListener('click', (e) => {

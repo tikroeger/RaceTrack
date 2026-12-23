@@ -11,6 +11,10 @@
  *  - A lap counts when the car crosses the finish line after passing all
  *    checkpoints in order. Ties are broken by how far into the final move the
  *    line was crossed.
+ *
+ * Optional track features (see engine.js): oil (a moving car can't steer), ice
+ * (no diagonal steering), gravel (stops the car, miss a turn), boost pads (free push),
+ * pillars, and ramps that let a move fly over a chasm.
  */
 (function (root) {
   'use strict';
@@ -19,9 +23,9 @@
   const CRASH_RULES = {
     // Penalties are big enough that hitting the wall is never a useful way to
     // brake (checked with an exhaustive search over every track).
-    soft: { label: 'Back to where the move began, miss 2 turns', skip: 2, back: true },
-    hard: { label: 'Back to where the move began, miss 4 turns', skip: 4, back: true },
-    out: { label: 'Crashing puts you out of the race', out: true },
+    soft: { label: 'Back to the start of the move, miss 2 turns', skip: 2, back: true },
+    hard: { label: 'Back to the start of the move, miss 4 turns', skip: 4, back: true },
+    out: { label: 'Out of the race', out: true },
   };
 
   const AI_LEVELS = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
@@ -67,14 +71,20 @@
     /** The nine possible moves for a player, annotated for the UI and the AI. */
     options(p = this.player) {
       const out = [];
+      const t = this.track;
+      const jump = E.isRamp(t, p.x, p.y);
       for (let ay = -1; ay <= 1; ay++) {
         for (let ax = -1; ax <= 1; ax++) {
           const vx = p.vx + ax, vy = p.vy + ay;
           const x = p.x + vx, y = p.y + vy;
           const o = { ax, ay, vx, vy, x, y };
           o.occupied = this.occupied(x, y, p);
-          o.crash = !(E.isOnTrack(this.track, x, y) && E.segOK(this.track, p.x, p.y, x, y));
-          o.impact = o.crash ? E.exitPoint(this.track, p.x, p.y, x, y) : null;
+          o.locked = !E.accelAllowed(t, p.x, p.y, ax, ay, p.vx, p.vy);
+          o.crash = !(E.isOnTrack(t, x, y) && E.segOK(t, p.x, p.y, x, y, jump));
+          o.impact = o.crash ? E.exitPoint(t, p.x, p.y, x, y, jump) : null;
+          // velocity after landing (gravel and boost pads change it)
+          const lv = o.crash ? { vx, vy } : E.landVelocity(t, x, y, vx, vy);
+          o.nvx = lv.vx; o.nvy = lv.vy;
           const fin = E.crossLine(this.track.cps[0], p.x, p.y, x, y);
           const forward = !!fin && fin.dir === 1;
           o.finishes = !o.crash && forward && p.nextCp === 0 && p.lap + 1 >= this.laps;
@@ -82,29 +92,37 @@
           // Which lap will the car be on after this move?
           const lapAfter = p.lap + (forward && p.nextCp === 0 ? 1 : 0);
           const table = lapAfter >= this.laps - 1 ? this.solver.final : this.solver.lap;
-          const d = table(x, y, vx, vy);
+          const d = table(x, y, lv.vx, lv.vy);
           o.doomed = !o.crash && !o.finishes && d === E.INF;
           if (o.crash) o.cost = BIG.crash + Math.hypot(vx, vy);
           else if (o.finishes) o.cost = fin.t;
           else if (o.backwards) o.cost = BIG.backwards;
           else if (o.doomed) o.cost = BIG.doomed + Math.hypot(vx, vy);
           else o.cost = d + (forward ? 0 : this.lapMoves);
+          o.surface = o.crash ? 0 : E.surfaceAt(t, x, y);
+          if (o.surface === E.SURF.gravel && !o.finishes) o.cost += E.GRAVEL_SKIP;
           out.push(o);
         }
       }
+      // Never leave a car without a legal move (e.g. on oil with a car in the way).
+      if (!out.some((o) => !o.locked && !o.occupied)) for (const o of out) o.locked = false;
       return out;
+    }
+
+    selectable(p = this.player) {
+      return this.options(p).filter((o) => !o.occupied && !o.locked);
     }
 
     /** The move a perfect driver would make (ignores what other cars will do). */
     bestOption(p = this.player) {
-      const opts = this.options(p).filter((o) => !o.occupied);
+      const opts = this.selectable(p);
       let best = null;
       for (const o of opts) if (!best || o.cost < best.cost) best = o;
       return best;
     }
 
     chooseAI(p = this.player, rng = Math.random) {
-      const opts = this.options(p).filter((o) => !o.occupied);
+      const opts = this.selectable(p);
       if (!opts.length) return null;
       const min = Math.min(...opts.map((o) => o.cost));
       const pick = (list) => list[Math.floor(rng() * list.length)];
@@ -134,24 +152,31 @@
       if (this.over || !this.isActive(p)) throw new Error('Not this player\'s turn');
       if (Math.abs(ax) > 1 || Math.abs(ay) > 1) throw new Error('Illegal acceleration');
       const t = this.track;
+      const opt = this.options(p).find((o) => o.ax === ax && o.ay === ay);
+      if (opt.occupied) throw new Error('Square occupied');
+      if (opt.locked) throw new Error('Cannot steer like that here');
       const from = { x: p.x, y: p.y };
       const vx = p.vx + ax, vy = p.vy + ay;
       const tx = p.x + vx, ty = p.y + vy;
-      if (this.occupied(tx, ty, p)) throw new Error('Square occupied');
+      const jump = E.isRamp(t, p.x, p.y);
 
-      const ok = E.isOnTrack(t, tx, ty) && E.segOK(t, p.x, p.y, tx, ty);
-      const impact = ok ? null : E.exitPoint(t, p.x, p.y, tx, ty);
+      const ok = !opt.crash;
+      const impact = opt.impact;
       const reach = ok ? { x: tx, y: ty } : impact;
       p.turns++;
       p.moves++;
       if (vx || vy) { const l = Math.hypot(vx, vy); p.hx = vx / l; p.hy = vy / l; }
 
       const ev = { player: p, from, ghost: { x: tx, y: ty }, crash: !ok, impact, laps: [], finished: false };
+      ev.jumped = ok && jump && !E.segOK(t, p.x, p.y, tx, ty, false);
       this._checkpoints(p, from.x, from.y, reach.x, reach.y, ev);
 
       if (ok) {
-        p.x = tx; p.y = ty; p.vx = vx; p.vy = vy;
+        const lv = E.landVelocity(t, tx, ty, vx, vy);
+        p.x = tx; p.y = ty; p.vx = lv.vx; p.vy = lv.vy;
         p.trail.push({ x: tx, y: ty });
+        ev.surface = E.surfaceAt(t, tx, ty);
+        if (ev.surface === E.SURF.gravel) p.skip = E.GRAVEL_SKIP;
       } else {
         const rule = CRASH_RULES[this.crashRule];
         const land = this._landing(rule.back ? from : impact, p);

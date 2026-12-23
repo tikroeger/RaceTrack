@@ -39,7 +39,17 @@ function svg(t, sol) {
     const j = (i + 1) % t.n;
     out.push(`<line x1="${t.cx[i] * S}" y1="${t.cy[i] * S}" x2="${t.cx[j] * S}" y2="${t.cy[j] * S}" stroke="#fff" stroke-width="${t.cr[i] * 2 * S}" stroke-linecap="round"/>`);
   }
-  for (let i = 0; i < t.px.length; i++) out.push(`<circle cx="${t.px[i] * S}" cy="${t.py[i] * S}" r="1" fill="#88a"/>`);
+  const FC = { oil: '#222', ice: '#9cd3f0', gravel: '#d8b26a', boost: '#3ccf6e', pillar: '#777', ramp: '#f2a33a', chasm: '#2a6fdb' };
+  for (const f of t.features) {
+    const c = FC[f.type] || '#f0f';
+    if (f.len == null) out.push(`<circle cx="${f.cx * S}" cy="${f.cy * S}" r="${f.r * S}" fill="${c}" fill-opacity="0.55"/>`);
+    else {
+      const ang = Math.atan2(f.hy, f.hx) * 180 / Math.PI;
+      out.push(`<rect x="${-f.len / 2 * S}" y="${-f.w / 2 * S}" width="${f.len * S}" height="${f.w * S}" fill="${c}" fill-opacity="0.55" transform="translate(${f.cx * S} ${f.cy * S}) rotate(${ang})"/>`);
+    }
+  }
+  const SC = ['#88a', '#000', '#b8860b', '#39f', '#0a0', '#f80'];
+  for (let i = 0; i < t.px.length; i++) out.push(`<circle cx="${t.px[i] * S}" cy="${t.py[i] * S}" r="${t.surf[i] ? 2 : 1}" fill="${SC[t.surf[i]]}"/>`);
   t.cps.forEach((c, k) => {
     out.push(`<line x1="${(c.cx - c.nx * c.h) * S}" y1="${(c.cy - c.ny * c.h) * S}" x2="${(c.cx + c.nx * c.h) * S}" y2="${(c.cy + c.ny * c.h) * S}" stroke="${k ? '#c80' : '#000'}" stroke-width="2"/>`);
   });
@@ -55,6 +65,11 @@ for (const def of TRACKS) {
   const t1 = Date.now();
   const sol = E.solve(t);
   const t2 = Date.now();
+  let plainPar = null;
+  if (t.hasFeatures) {
+    const plain = E.buildTrack(def, { features: false });
+    plainPar = E.solve(plain).par;
+  }
   const g = minGap(t);
   const problems = [];
   if (t.closureError > 6) problems.push(`path does not close (off by ${t.closureError.toFixed(2)})`);
@@ -63,11 +78,13 @@ for (const def of TRACKS) {
   if (g.gap < 1) problems.push(`track sections too close (gap ${g.gap.toFixed(2)} near ${g.where.map((v) => v.toFixed(1)).join(',')})`);
   if (t.startGrid.length < 4) problems.push(`only ${t.startGrid.length} start positions`);
   if (sol.par === E.INF) problems.push('no way round the track');
+  if (plainPar === E.INF) problems.push('no way round the track without features');
+  for (const g of t.startGrid) if (t.surf[E.pointIndex(t, g.x, g.y)]) problems.push('a start position is on a track feature');
   if (problems.length) failed = true;
   console.log(
     `${problems.length ? 'FAIL' : 'ok  '} ${def.id.padEnd(11)} ${DIFFICULTY[def.difficulty].padEnd(7)} ` +
     `${t.W}x${t.H} len ${t.length.toFixed(0).padStart(3)} pts ${String(t.px.length).padStart(5)} ` +
-    `par ${String(sol.par).padStart(3)} gap ${g.gap === Infinity ? '-' : g.gap.toFixed(1)} ` +
+    `par ${String(sol.par).padStart(3)}${plainPar != null ? ' (plain ' + plainPar + ')' : ''} gap ${g.gap === Infinity ? '-' : g.gap.toFixed(1)} ` +
     `closure ${t.closureError.toFixed(2)} build ${t1 - t0}ms solve ${t2 - t1}ms`
   );
   for (const p of problems) console.log('     - ' + p);

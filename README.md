@@ -5,7 +5,8 @@ track drawn on squared paper, where all that matters is momentum.
 
 - **1–4 players**: any mix of humans (hot-seat on one device) and computer drivers
 - **Computer drivers** at three levels. *Hard* drives the mathematically fastest line.
-- **7 tracks** from Easy to Expert, 1–3 laps, with a par (perfect-lap move count) and a local best time for each
+- **11 tracks** from Easy to Expert, 1–3 laps, with a par (perfect-lap move count) and a local best time for each
+- Optional **track features**: oil, ice, gravel traps, boost pads, tyre stacks and a broken bridge to jump
 - Optional **driving aids**: mark moves that crash, or moves you can no longer recover from, plus a hint button
 - Mouse, touch, on-screen pad or keyboard (`Q W E / A S D / Z X C` or the number pad, `H` for a hint)
 
@@ -19,6 +20,19 @@ track drawn on squared paper, where all that matters is momentum.
 4. You can't end a move on another car.
 5. Cross the chequered line after a full lap. Fewest moves wins. A time like 31.4 means
    the line was crossed 40% of the way into move 32.
+
+## Track features (optional)
+
+| Feature | Effect |
+| --- | --- |
+| Boost pad | Landing on it adds one square of speed in its direction |
+| Oil | A car that lands on it while moving can't steer on its next move |
+| Ice | No diagonal steering: change speed along one axis only |
+| Gravel | Stops the car dead and costs a turn |
+| Tyre stack | Solid obstacle |
+| Ramp + water | A move that starts on the ramp may fly over the water |
+
+The solver models all of them, so the computer drivers, hints and par stay exact.
 
 ## Playing / hosting
 
@@ -50,7 +64,8 @@ warnings and each track's par. It takes a few tens of milliseconds per track.
 ### Adding a track
 
 Add an entry to `js/tracks.js`. Every track starts on the finish line heading
-right. Then check it:
+right. Features are placed inline in the path, e.g. `['F', 'oil', { r: 1.6, lat: 1 }]`
+(see the comment at the top of the file). Then check it:
 
 ```sh
 node tools/check-tracks.js --svg /tmp/tracks   # closes? no shortcuts? solvable? par?

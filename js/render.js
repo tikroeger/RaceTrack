@@ -36,6 +36,168 @@
     }
   }
 
+  function shapePath(ctx, f, grow = 0) {
+    ctx.beginPath();
+    if (f.len == null) { ctx.arc(f.cx, f.cy, f.r + grow, 0, Math.PI * 2); return; }
+    ctx.save();
+    ctx.translate(f.cx, f.cy);
+    ctx.transform(f.hx, f.hy, -f.hy, f.hx, 0, 0);
+    ctx.rect(-f.len / 2 - grow, -f.w / 2 - grow, f.len + 2 * grow, f.w + 2 * grow);
+    ctx.restore();
+  }
+
+  /** Repeatable pseudo-random numbers so features look the same every time. */
+  function rng(seed) {
+    let s = Math.floor(seed * 9973) % 2147483647 || 1;
+    return () => (s = (s * 16807) % 2147483647) / 2147483647;
+  }
+
+  /** Surfaces on the road: drawn under the grid lines, clipped to the track. */
+  function drawSurfaces(ctx, t, px, w, h, setT) {
+    const fs = t.features.filter((f) => !['pillar', 'chasm'].includes(f.type));
+    if (!fs.length) return;
+    const L = layer(w, h);
+    const g = L.getContext('2d');
+    setT(g);
+    for (const f of fs) {
+      const r = rng(f.cx * 31 + f.cy);
+      g.save();
+      shapePath(g, f);
+      g.clip();
+      if (f.type === 'oil') {
+        const R = f.r || 1;
+        g.beginPath();
+        for (let i = 0; i <= 24; i++) {
+          const a = (i / 24) * Math.PI * 2, rr = R * (0.72 + 0.22 * Math.sin(a * 3 + f.cx) * Math.cos(a * 2 + f.cy));
+          g.lineTo(f.cx + Math.cos(a) * rr, f.cy + Math.sin(a) * rr);
+        }
+        const grad = g.createRadialGradient(f.cx - R * 0.3, f.cy - R * 0.3, R * 0.1, f.cx, f.cy, R);
+        grad.addColorStop(0, 'rgba(110, 90, 150, 0.55)');
+        grad.addColorStop(0.5, 'rgba(40, 36, 56, 0.6)');
+        grad.addColorStop(1, 'rgba(20, 18, 30, 0.7)');
+        g.fillStyle = grad;
+        g.fill();
+        g.lineWidth = 2 * px;
+        for (const [c, k] of [['rgba(255, 120, 200, 0.5)', 0.45], ['rgba(110, 220, 255, 0.5)', 0.3]]) {
+          g.strokeStyle = c;
+          g.beginPath(); g.arc(f.cx - R * 0.15, f.cy - R * 0.1, R * k, 3.4, 5.4); g.stroke();
+        }
+      } else if (f.type === 'ice') {
+        shapePath(g, f);
+        g.fillStyle = 'rgba(178, 226, 250, 0.8)';
+        g.fill();
+        g.strokeStyle = 'rgba(255,255,255,0.9)';
+        g.lineWidth = 1.5 * px;
+        const [x0, y0, x1, y1] = box(f);
+        for (let i = 0; i < 26; i++) {
+          const x = x0 + r() * (x1 - x0), y = y0 + r() * (y1 - y0), l = 0.6 + r();
+          g.beginPath(); g.moveTo(x, y); g.lineTo(x + l, y - l * 0.4); g.stroke();
+        }
+      } else if (f.type === 'gravel') {
+        shapePath(g, f);
+        g.fillStyle = '#ecd6a2';
+        g.fill();
+        g.fillStyle = 'rgba(120, 90, 40, 0.55)';
+        const [x0, y0, x1, y1] = box(f);
+        const n = Math.round((x1 - x0) * (y1 - y0) * 9);
+        for (let i = 0; i < n; i++) g.fillRect(x0 + r() * (x1 - x0), y0 + r() * (y1 - y0), 1.6 * px, 1.6 * px);
+      } else if (f.type === 'boost') {
+        shapePath(g, f);
+        g.fillStyle = 'rgba(120, 230, 150, 0.75)';
+        g.fill();
+        drawChevrons(g, f, '#13863f', px);
+      } else if (f.type === 'ramp') {
+        shapePath(g, f);
+        g.fillStyle = '#ffe1b0';
+        g.fill();
+        g.strokeStyle = 'rgba(230, 120, 20, 0.85)';
+        g.lineWidth = 3 * px;
+        const [x0, y0, x1, y1] = box(f);
+        for (let d = x0 - (y1 - y0); d < x1; d += 0.7) { g.beginPath(); g.moveTo(d, y1); g.lineTo(d + (y1 - y0), y0); g.stroke(); }
+        drawChevrons(g, f, '#b45309', px);
+      }
+      g.restore();
+    }
+    // keep surfaces on the road only
+    g.globalCompositeOperation = 'destination-in';
+    g.strokeStyle = '#000';
+    strokeTrack(g, t, 0);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(L, 0, 0);
+    setT(ctx);
+  }
+
+  function box(f) {
+    const e = f.len == null ? f.r : Math.hypot(f.len, f.w) / 2;
+    return [f.cx - e, f.cy - e, f.cx + e, f.cy + e];
+  }
+
+  function drawChevrons(g, f, color, px) {
+    const dx = f.dx != null ? f.dx : f.hx, dy = f.dy != null ? f.dy : f.hy;
+    const l = Math.hypot(dx, dy), ux = dx / l, uy = dy / l, nx = -uy, ny = ux;
+    const span = f.len == null ? f.r * 0.6 : Math.min(f.w / 2 - 0.4, 2.5);
+    g.strokeStyle = color;
+    g.lineWidth = 2.5 * px;
+    g.lineJoin = 'round';
+    g.lineCap = 'round';
+    for (let k = -1; k <= 1; k += 2) {
+      for (let s = -span; s <= span + 1e-9; s += Math.max(1, span)) {
+        const bx = f.cx + nx * s + ux * k * 0.35, by = f.cy + ny * s + uy * k * 0.35;
+        g.beginPath();
+        g.moveTo(bx - ux * 0.3 + nx * 0.35, by - uy * 0.3 + ny * 0.35);
+        g.lineTo(bx + ux * 0.15, by + uy * 0.15);
+        g.lineTo(bx - ux * 0.3 - nx * 0.35, by - uy * 0.3 - ny * 0.35);
+        g.stroke();
+      }
+    }
+  }
+
+  /** Solid things: water in the broken bridge, tyre stacks. Drawn over the grid. */
+  function drawObstacles(ctx, t, px) {
+    for (const f of t.features) {
+      if (f.type === 'chasm') {
+        ctx.save();
+        shapePath(ctx, f);
+        ctx.clip();
+        ctx.fillStyle = '#4b8fd6';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+        ctx.lineWidth = 1.5 * px;
+        const [x0, y0, x1, y1] = box(f);
+        for (let y = y0; y < y1; y += 0.8) {
+          ctx.beginPath();
+          for (let x = x0; x <= x1; x += 0.25) ctx.lineTo(x, y + Math.sin(x * 3 + y) * 0.12);
+          ctx.stroke();
+        }
+        ctx.restore();
+        // broken bridge ends
+        ctx.strokeStyle = COLORS.ink;
+        ctx.lineWidth = 2.5 * px;
+        for (const side of [-1, 1]) {
+          const ex = f.cx + f.hx * side * f.len / 2, ey = f.cy + f.hy * side * f.len / 2;
+          const nx = -f.hy, ny = f.hx;
+          ctx.beginPath();
+          const n = 8;
+          for (let i = 0; i <= n; i++) {
+            const s = -f.w / 2 + (f.w * i) / n, j = (i % 2 ? 0.18 : -0.05) * side;
+            ctx.lineTo(ex + nx * s + f.hx * j, ey + ny * s + f.hy * j);
+          }
+          ctx.stroke();
+        }
+      } else if (f.type === 'pillar') {
+        const rr = f.r;
+        ctx.beginPath(); ctx.arc(f.cx, f.cy, rr, 0, Math.PI * 2);
+        ctx.fillStyle = '#3a3a42'; ctx.fill();
+        ctx.lineWidth = 2 * px; ctx.strokeStyle = COLORS.ink; ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+        ctx.lineWidth = 1.5 * px;
+        for (const k of [0.68, 0.36]) { ctx.beginPath(); ctx.arc(f.cx, f.cy, rr * k, 0, Math.PI * 2); ctx.stroke(); }
+        ctx.fillStyle = '#e63946';
+        ctx.beginPath(); ctx.arc(f.cx, f.cy, rr * 0.16, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+  }
+
   function layer(w, h) {
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
@@ -75,6 +237,8 @@
     g.strokeStyle = '#000';
     strokeTrack(g, t, 0);
 
+    drawSurfaces(ctx, t, px, w, h, setT);
+
     // Grid lines: graph paper on the track, fainter on the grass.
     if (!opts.thumb) {
       ctx.lineWidth = px;
@@ -99,8 +263,10 @@
     strokeTrack(b, t, 0);
     ctx.drawImage(border, 0, 0);
 
-    // Chequered start/finish line.
     setT(ctx);
+    drawObstacles(ctx, t, px);
+
+    // Chequered start/finish line.
     const f = t.cps[0];
     const half = t.cr[0];
     const sq = 0.5;
@@ -380,6 +546,11 @@
       for (const o of view.options) {
         const isHover = hover && hover.ax === o.ax && hover.ay === o.ay;
         const r = isHover ? 0.34 : 0.26;
+        if (o.locked) {
+          ctx.fillStyle = 'rgba(43,42,51,0.25)';
+          ctx.beginPath(); ctx.arc(o.x, o.y, 0.09, 0, Math.PI * 2); ctx.fill();
+          continue;
+        }
         if (o.occupied) {
           ctx.strokeStyle = 'rgba(43,42,51,0.35)';
           ctx.lineWidth = 1.5 * px;

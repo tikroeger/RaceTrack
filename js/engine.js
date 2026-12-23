@@ -20,6 +20,12 @@
   const NV = VD * VD;
   const INF = 0xffff;
 
+  // Surface types of grid points (track features, all optional).
+  const SURF = { none: 0, oil: 1, gravel: 2, ice: 3, boost: 4, ramp: 5 };
+  // Bitmap values: 0 = off track, 1 = road, 2 = chasm (can be jumped from a ramp).
+  const ROAD = 1, CHASM = 2;
+  const GRAVEL_SKIP = 1;    // turns lost when landing in gravel
+
   // ---------------------------------------------------------------- geometry
 
   function distToSeg(px, py, ax, ay, bx, by) {
@@ -35,10 +41,16 @@
   function traceCentreLine(def) {
     let x = 0.5, y = 0, th = 0, w = def.width;
     const pts = [{ x, y, w }];
+    const marks = [];
     let turn = 0;
     for (const cmd of def.path) {
       const type = cmd[0];
       let len, dth = 0, w1;
+      if (type === 'F' || type === 'H') {
+        // a feature (F) or moving hazard (H) placed at the current spot
+        marks.push({ kind: type, type: cmd[1], o: cmd[2] || {}, i: pts.length - 1, th, w });
+        continue;
+      }
       if (type === 'S') {
         len = cmd[1];
         w1 = cmd[2] != null ? cmd[2] : w;
@@ -64,10 +76,28 @@
       turn += dth;
       w = w1;
     }
-    return { pts, turn, endWidth: w };
+    return { pts, turn, endWidth: w, marks };
   }
 
-  function buildTrack(def) {
+  /** Is point (x,y) inside a feature's shape (circle, or band across the road)? */
+  function inShape(f, x, y) {
+    const dx = x - f.cx, dy = y - f.cy;
+    if (f.len == null) return dx * dx + dy * dy <= f.r * f.r;
+    const along = dx * f.hx + dy * f.hy, across = -dx * f.hy + dy * f.hx;
+    return Math.abs(along) <= f.len / 2 && Math.abs(across) <= f.w / 2;
+  }
+
+  function shapeBox(f) {
+    const e = f.len == null ? f.r : Math.hypot(f.len, f.w) / 2;
+    return [f.cx - e, f.cy - e, f.cx + e, f.cy + e];
+  }
+
+  /**
+   * Build a track. opts.features = false leaves out all track features
+   * (surfaces, pillars, jumps) so the track is plain road.
+   */
+  function buildTrack(def, opts = {}) {
+    const useFeatures = opts.features !== false;
     const traced = traceCentreLine(def);
     let pts = traced.pts;
 
@@ -121,13 +151,45 @@
       }
     }
 
+    // Place features at their marks (after the loop was closed and shifted).
+    const features = [], hazards = [];
+    for (const m of traced.marks) {
+      const p = pts[m.i % n];
+      const hx = Math.cos(m.th), hy = Math.sin(m.th);
+      const o = m.o;
+      const fx = p.x + hx * (o.fwd || 0) - hy * (o.lat || 0);
+      const fy = p.y + hy * (o.fwd || 0) + hx * (o.lat || 0);
+      const f = { type: m.type, cx: fx, cy: fy, hx, hy, i: m.i % n, o };
+      if (o.len != null) { f.len = o.len; f.w = o.w != null ? o.w : p.w + 2; }
+      else f.r = o.r != null ? o.r : 1.5;
+      if (m.type === 'boost') {
+        const d = o.dir || [Math.round(hx), Math.round(hy)];
+        f.dx = d[0]; f.dy = d[1];
+      }
+      if (m.kind === 'H') hazards.push(f);
+      else features.push(f);
+    }
+    if (useFeatures) {
+      for (const f of features) {
+        if (f.type !== 'pillar' && f.type !== 'chasm') continue;
+        const [x0, y0, x1, y1] = shapeBox(f);
+        for (let yy = Math.max(0, Math.floor(y0 * RES)); yy <= Math.min(BH - 1, Math.ceil(y1 * RES)); yy++) {
+          for (let xx = Math.max(0, Math.floor(x0 * RES)); xx <= Math.min(BW - 1, Math.ceil(x1 * RES)); xx++) {
+            const k = yy * BW + xx;
+            if (!bm[k] || !inShape(f, xx / RES, yy / RES)) continue;
+            bm[k] = f.type === 'pillar' ? 0 : CHASM;
+          }
+        }
+      }
+    }
+
     // Grid points on the track.
     const GW = W + 1, GH = H + 1;
     const idx = new Int32Array(GW * GH).fill(-1);
     const px = [], py = [];
     for (let y = 0; y <= H; y++) {
       for (let x = 0; x <= W; x++) {
-        if (bm[y * RES * BW + x * RES]) {
+        if (bm[y * RES * BW + x * RES] === ROAD) {
           idx[y * GW + x] = px.length;
           px.push(x);
           py.push(y);
@@ -137,9 +199,11 @@
 
     const track = {
       def, id: def.id, name: def.name, W, H, GW, GH,
+      features: useFeatures ? features : [], allFeatures: features, hazards, hasFeatures: features.length > 0,
       n, cx, cy, cr, cs, length,
       bm, BW, BH,
       idx, px: Int16Array.from(px), py: Int16Array.from(py),
+      surf: new Uint8Array(px.length), bdx: new Int8Array(px.length), bdy: new Int8Array(px.length),
       closureError: Math.hypot(errX, errY),
       turnError: Math.abs(Math.abs(traced.turn) - 2 * Math.PI) * 180 / Math.PI,
       widthError: Math.abs(traced.endWidth - def.width),
@@ -160,6 +224,16 @@
       }
       track.cps.push({ cx: cx[k], cy: cy[k], tx, ty, nx: -ty, ny: tx, h: cr[k] + 0.6, k });
     }
+    // Surfaces of grid points; later features win where they overlap.
+    for (const f of track.features) {
+      const code = SURF[f.type];
+      if (!code) continue;
+      for (let i = 0; i < track.px.length; i++) {
+        if (!inShape(f, track.px[i], track.py[i])) continue;
+        track.surf[i] = code;
+        if (code === SURF.boost) { track.bdx[i] = f.dx; track.bdy[i] = f.dy; }
+      }
+    }
     track.startGrid = computeStartGrid(track);
     return track;
   }
@@ -169,7 +243,7 @@
   function onTrackF(t, x, y) {
     const bx = Math.round(x * RES), by = Math.round(y * RES);
     if (bx < 0 || by < 0 || bx >= t.BW || by >= t.BH) return false;
-    return t.bm[by * t.BW + bx] === 1;
+    return t.bm[by * t.BW + bx] === ROAD;
   }
 
   function pointIndex(t, x, y) {
@@ -179,27 +253,63 @@
 
   function isOnTrack(t, x, y) { return pointIndex(t, x, y) >= 0; }
 
-  /** True when the straight move from (x0,y0) to (x1,y1) never leaves the track. */
-  function segOK(t, x0, y0, x1, y1) {
+  /**
+   * True when the straight move from (x0,y0) to (x1,y1) never leaves the
+   * track. With jump = true (the move starts on a ramp) it may fly over chasms.
+   */
+  function segOK(t, x0, y0, x1, y1, jump) {
     const dx = x1 - x0, dy = y1 - y0;
     const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) * RES));
     const bm = t.bm, BW = t.BW, BH = t.BH;
     for (let i = 0; i <= steps; i++) {
       const bx = Math.round((x0 + (dx * i) / steps) * RES);
       const by = Math.round((y0 + (dy * i) / steps) * RES);
-      if (bx < 0 || by < 0 || bx >= BW || by >= BH || !bm[by * BW + bx]) return false;
+      if (bx < 0 || by < 0 || bx >= BW || by >= BH) return false;
+      const v = bm[by * BW + bx];
+      if (v !== ROAD && !(jump && v === CHASM)) return false;
     }
     return true;
   }
 
+  function surfaceAt(t, x, y) {
+    const pi = pointIndex(t, x, y);
+    return pi < 0 ? 0 : t.surf[pi];
+  }
+
+  /** Does a move starting at grid point (x,y) take off from a ramp? */
+  function isRamp(t, x, y) { return surfaceAt(t, x, y) === SURF.ramp; }
+
+  /**
+   * May a car on (x,y) moving at (vx,vy) change its speed by (ax,ay)?
+   * Oil: a moving car slides on with no steering. Ice: no diagonal steering.
+   */
+  function accelAllowed(t, x, y, ax, ay, vx, vy) {
+    const s = surfaceAt(t, x, y);
+    if (s === SURF.oil) return (ax === 0 && ay === 0) || (vx === 0 && vy === 0);
+    if (s === SURF.ice) return ax === 0 || ay === 0;
+    return true;
+  }
+
+  /** Velocity after landing on (x,y): gravel stops the car (and costs a turn), boost pads add a push. */
+  function landVelocity(t, x, y, vx, vy) {
+    const pi = pointIndex(t, x, y);
+    if (pi < 0) return { vx, vy };
+    const s = t.surf[pi];
+    if (s === SURF.gravel) return { vx: 0, vy: 0 };
+    if (s === SURF.boost) return { vx: vx + t.bdx[pi], vy: vy + t.bdy[pi] };
+    return { vx, vy };
+  }
+
   /** Last point of the move that is still on the track (where the car hits the wall). */
-  function exitPoint(t, x0, y0, x1, y1) {
+  function exitPoint(t, x0, y0, x1, y1, jump) {
     const dx = x1 - x0, dy = y1 - y0;
     const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) * RES * 2));
     let lx = x0, ly = y0;
     for (let i = 1; i <= steps; i++) {
       const x = x0 + (dx * i) / steps, y = y0 + (dy * i) / steps;
-      if (!onTrackF(t, x, y)) break;
+      const bx = Math.round(x * RES), by = Math.round(y * RES);
+      const v = bx < 0 || by < 0 || bx >= t.BW || by >= t.BH ? 0 : t.bm[by * t.BW + bx];
+      if (v !== ROAD && !(jump && v === CHASM)) break;
       lx = x; ly = y;
     }
     return { x: lx, y: ly };
@@ -267,10 +377,39 @@
     const NP = t.px.length;
     const NS = NP * NV;
     const fin = t.cps[0];
-    const { px, py, idx, GW, W, H } = t;
-    const queue = new Int32Array(NS);
+    const { px, py, idx, GW, W, H, surf, bdx, bdy } = t;
+    const inV = (v) => v >= -VMAX && v <= VMAX;
 
-    // Moves that cross the line forwards, as [fromPoint, toPoint, wx, wy, toPointIndex].
+    // Accelerations allowed on each point (oil: none, ice: no diagonals).
+    const ACC = [];
+    for (let ay = -1; ay <= 1; ay++) for (let ax = -1; ax <= 1; ax++) ACC.push([ax, ay]);
+    const allowed = (pi) => {
+      const sf = surf[pi];
+      if (sf === SURF.ice) return ACC.filter(([ax, ay]) => ax === 0 || ay === 0);
+      return ACC;
+    };
+    const ALLOWED = [];
+    for (let i = 0; i < NP; i++) ALLOWED.push(allowed(i));
+
+    // Velocity after landing on point qi with raw velocity (wx, wy).
+    function land(qi, wx, wy) {
+      const sf = surf[qi];
+      if (sf === SURF.gravel) return [0, 0];
+      if (sf === SURF.boost) return [wx + bdx[qi], wy + bdy[qi]];
+      return [wx, wy];
+    }
+    // Raw velocities that land on qi with velocity (vx, vy): the inverse of land().
+    function raws(qi, vx, vy) {
+      const sf = surf[qi];
+      if (sf === SURF.boost) return [[vx - bdx[qi], vy - bdy[qi]]];
+      if (sf !== SURF.gravel) return [[vx, vy]];
+      if (vx || vy) return [];
+      const out = [];
+      for (let wy = -VMAX; wy <= VMAX; wy++) for (let wx = -VMAX; wx <= VMAX; wx++) out.push([wx, wy]);
+      return out;
+    }
+
+    // Moves that cross the line forwards, as [fromPoint, wx, wy, toPoint].
     const crossings = [];
     for (let qi = 0; qi < NP; qi++) {
       const qx = px[qi], qy = py[qi];
@@ -286,57 +425,68 @@
           if (pi < 0) continue;
           const c = crossLine(fin, pxx, pyy, qx, qy);
           if (!c || c.dir !== 1) continue;
-          if (!segOK(t, pxx, pyy, qx, qy)) continue;
+          if (!segOK(t, pxx, pyy, qx, qy, surf[pi] === SURF.ramp)) continue;
           crossings.push(pi, wx, wy, qi);
         }
       }
     }
 
+    // Turns lost by landing on a point (gravel: one missed turn).
+    const extra = (qi) => (surf[qi] === SURF.gravel ? GRAVEL_SKIP : 0);
+
+    // Shortest paths with move costs of 1 or more turns (a bucket queue).
     function bfs(after) {
       const dist = new Uint16Array(NS).fill(INF);
-      let qh = 0, qt = 0;
+      const buckets = [];
+      let reached = 0;
+      const seed = (pi, wx, wy, d) => {
+        const oil = surf[pi] === SURF.oil;
+        for (const [ax, ay] of ALLOWED[pi]) {
+          const ux = wx - ax, uy = wy - ay;
+          if (!inV(ux) || !inV(uy)) continue;
+          if (oil && (ax || ay) && (ux || uy)) continue; // only a stopped car may steer on oil
+          const s = pi * NV + (uy + VMAX) * VD + (ux + VMAX);
+          if (d < dist[s]) {
+            if (dist[s] === INF) reached++;
+            dist[s] = d;
+            (buckets[d] || (buckets[d] = [])).push(s);
+          }
+        }
+      };
       for (let k = 0; k < crossings.length; k += 4) {
         const pi = crossings[k], wx = crossings[k + 1], wy = crossings[k + 2], qi = crossings[k + 3];
-        if (after && after[qi * NV + (wy + VMAX) * VD + (wx + VMAX)] === INF) continue;
-        for (let ay = -1; ay <= 1; ay++) {
-          const uy = wy - ay;
-          if (uy < -VMAX || uy > VMAX) continue;
-          for (let ax = -1; ax <= 1; ax++) {
-            const ux = wx - ax;
-            if (ux < -VMAX || ux > VMAX) continue;
-            const s = pi * NV + (uy + VMAX) * VD + (ux + VMAX);
-            if (dist[s] === INF) { dist[s] = 1; queue[qt++] = s; }
-          }
-        }
+        if (after) {
+          const [lx, ly] = land(qi, wx, wy);
+          if (!inV(lx) || !inV(ly) || after[qi * NV + (ly + VMAX) * VD + (lx + VMAX)] === INF) continue;
+          seed(pi, wx, wy, 1 + extra(qi));
+        } else seed(pi, wx, wy, 1);
       }
-      while (qh < qt) {
-        const s = queue[qh++];
-        const d = dist[s];
+      for (let d = 1; d < buckets.length; d++) {
+        const list = buckets[d];
+        if (!list) continue;
+        for (let li = 0; li < list.length; li++) {
+        const s = list[li];
+        if (dist[s] !== d) continue;
         const qi = (s / NV) | 0;
         const rem = s - qi * NV;
-        const wy = ((rem / VD) | 0) - VMAX;
-        const wx = (rem % VD) - VMAX;
+        const vy = ((rem / VD) | 0) - VMAX;
+        const vx = (rem % VD) - VMAX;
         const qx = px[qi], qy = py[qi];
-        const pxx = qx - wx, pyy = qy - wy;
-        if (pxx < 0 || pyy < 0 || pxx > W || pyy > H) continue;
-        const pi = idx[pyy * GW + pxx];
-        if (pi < 0) continue;
-        if (wx || wy) {
-          if (crossLine(fin, pxx, pyy, qx, qy)) continue;
-          if (!segOK(t, pxx, pyy, qx, qy)) continue;
-        }
-        for (let ay = -1; ay <= 1; ay++) {
-          const uy = wy - ay;
-          if (uy < -VMAX || uy > VMAX) continue;
-          for (let ax = -1; ax <= 1; ax++) {
-            const ux = wx - ax;
-            if (ux < -VMAX || ux > VMAX) continue;
-            const s2 = pi * NV + (uy + VMAX) * VD + (ux + VMAX);
-            if (dist[s2] === INF) { dist[s2] = d + 1; queue[qt++] = s2; }
+        for (const [wx, wy] of raws(qi, vx, vy)) {
+          const pxx = qx - wx, pyy = qy - wy;
+          if (pxx < 0 || pyy < 0 || pxx > W || pyy > H) continue;
+          const pi = idx[pyy * GW + pxx];
+          if (pi < 0) continue;
+          if (wx || wy) {
+            if (crossLine(fin, pxx, pyy, qx, qy)) continue;
+            if (!segOK(t, pxx, pyy, qx, qy, surf[pi] === SURF.ramp)) continue;
           }
+          seed(pi, wx, wy, d + 1 + extra(qi));
         }
+        }
+        buckets[d] = null;
       }
-      return { dist, count: qt };
+      return { dist, count: reached };
     }
 
     const final = bfs(null).dist;
@@ -349,7 +499,7 @@
     }
 
     function lookup(table, x, y, vx, vy) {
-      if (vx < -VMAX || vx > VMAX || vy < -VMAX || vy > VMAX) return INF;
+      if (!inV(vx) || !inV(vy)) return INF;
       const pi = pointIndex(t, x, y);
       if (pi < 0) return INF;
       return table[pi * NV + (vy + VMAX) * VD + (vx + VMAX)];
@@ -364,8 +514,9 @@
   }
 
   const API = {
-    RES, VMAX, INF,
+    RES, VMAX, INF, SURF, GRAVEL_SKIP,
     buildTrack, solve, segOK, exitPoint, crossLine, isOnTrack, pointIndex, onTrackF, arcPosition,
+    surfaceAt, isRamp, accelAllowed, landVelocity, inShape,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.RTEngine = API;

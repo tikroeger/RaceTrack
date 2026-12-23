@@ -53,6 +53,13 @@
               <option value="2">Also mark moves you can't recover from</option>
             </select>
           </label>
+          <div class="field">
+            <span class="field-label">Extras</span>
+            <div class="extras">
+              <label class="check"><input type="checkbox" id="opt-features">
+                <span><b>Track features</b><small>Oil, ice, gravel, boost pads, tyre stacks and jumps, on tracks that have them.</small></span></label>
+            </div>
+          </div>
           <p id="setup-error" class="setup-error" role="alert"></p>
           <button type="button" id="btn-start" class="btn primary big">Start the race</button>
         </div>
@@ -126,6 +133,15 @@
         The fewest moves wins. If two cars finish in the same round, the one that crossed the line earlier in its move wins,
         so times like <i>31.4</i> mean the line was crossed 40% of the way into move 32.</li>
     </ol>
+    <h3>Track features <small>(can be switched off under Extras)</small></h3>
+    <ul class="legend">
+      <li><span class="sw sw-boost"></span><b>Boost pad:</b> landing on it gives you one extra square of speed in the arrow's direction.</li>
+      <li><span class="sw sw-oil"></span><b>Oil:</b> if you're moving when you land on it, you can't steer on your next move.</li>
+      <li><span class="sw sw-ice"></span><b>Ice:</b> you can't steer diagonally, so you change speed along one axis only.</li>
+      <li><span class="sw sw-gravel"></span><b>Gravel:</b> stops your car dead, and you miss a turn. It's better than the wall.</li>
+      <li><span class="sw sw-pillar"></span><b>Tyre stacks:</b> solid. Drive round them.</li>
+      <li><span class="sw sw-ramp"></span><b>Ramp:</b> a move that starts on the ramp may fly over water, if it lands on the road beyond.</li>
+    </ul>
     <p class="sub">Crash markers and the <b>Hint</b> button are driving aids; you can switch them off in the race rules. Computer drivers come in three levels. <b>Hard</b> drives the mathematically fastest line: beat it and you've driven a perfect race.
       <b>Par</b> on each track is the fewest moves a perfect lap can take.</p>
     <div class="dialog-actions">
