@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>RaceTrack: the graph-paper racing game</title>
-  <meta name="description" content="RaceTrack, the classic pencil-and-paper racing game, in your browser. 1 to 4 players, computer drivers, and seven tracks from easy to expert.">
+  <meta name="description" content="RaceTrack, the classic pencil-and-paper racing game, in your browser. 1 to 4 players, computer drivers, and fourteen tracks from easy to expert.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23fbf8f0'/%3E%3Cpath d='M0 0h4v4H0zM8 0h4v4H8zM4 4h4v4H4zM12 4h4v4h-4zM0 8h4v4H0zM8 8h4v4H8zM4 12h4v4H4zM12 12h4v4h-4z' fill='%232b2a33'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/style.css">
 </head>
@@ -61,7 +61,7 @@
               <label class="check"><input type="checkbox" id="opt-hazards">
                 <span><b>Moving hazards</b><small>Trains, rolling boulders and wandering sheep, on the tracks that have them.</small></span></label>
               <label class="check"><input type="checkbox" id="opt-items">
-                <span><b>Item boxes</b><small>Drive through a ? box for nitro, oil, mines, jammers or a shield.</small></span></label>
+                <span><b>Item boxes</b><small>Drive through a ? box for nitro, oil, mines, jammers, a shield or a rocket.</small></span></label>
               <label class="check"><input type="checkbox" id="opt-slipstream">
                 <span><b>Slipstream</b><small>Finish right behind another car for a free +1 speed tow.</small></span></label>
               <label class="check"><input type="checkbox" id="opt-bumping">
@@ -152,6 +152,8 @@
       <li><b>Win.</b> Go round the track in the direction of the arrows and cross the chequered line.
         The fewest moves wins. If two cars finish in the same round, the one that crossed the line earlier in its move wins,
         so times like <i>31.4</i> mean the line was crossed 40% of the way into move 32.</li>
+      <li><b>Fair start.</b> Grid positions are drawn by lot, and who moves first rotates every round,
+        since moving first lets you take the free line.</li>
     </ol>
     <p class="extras-intro">Extras: each can be switched on or off in the race rules.</p>
     <details class="rules-extra">
@@ -160,9 +162,10 @@
       <li><span class="sw sw-boost"></span><b>Boost pad:</b> landing on it gives you one extra square of speed in the arrow's direction.</li>
       <li><span class="sw sw-oil"></span><b>Oil:</b> if you're moving when you land on it, you can't steer on your next move.</li>
       <li><span class="sw sw-ice"></span><b>Ice:</b> you can't steer diagonally, so you change speed along one axis only.</li>
-      <li><span class="sw sw-gravel"></span><b>Gravel:</b> stops your car dead, and you miss a turn. It's better than the wall.</li>
+      <li><span class="sw sw-gravel"></span><b>Gravel:</b> stops your car dead, and you miss 3 turns. It keeps the ground you made, so it's still better than the wall.</li>
       <li><span class="sw sw-pillar"></span><b>Tyre stacks:</b> solid. Drive round them.</li>
-      <li><span class="sw sw-ramp"></span><b>Ramp:</b> a move that starts on the ramp may fly over water, if it lands on the road beyond.</li>
+      <li><span class="sw sw-ramp"></span><b>Ramp:</b> a move that starts on the ramp may fly over water, if it lands on the road beyond.
+        Fall short and you start again at the dashed blue run-up line, far enough back to build up speed.</li>
     </ul>
     </details>
     <details class="rules-extra">
@@ -174,7 +177,7 @@
     </ul>
     </details>
     <details class="rules-extra">
-      <summary><b>Item boxes</b> <small>nitro, oil, mines, jammers, shields</small></summary>
+      <summary><b>Item boxes</b> <small>nitro, oil, mines, jammers, shields, rockets</small></summary>
     <p class="sub" style="margin-bottom:6px">Drive through a <b>?</b> box with empty hands to get an item. Use it before your move with <kbd>U</kbd>.</p>
     <ul class="legend">
       <li><span class="ico">⚡</span><b>Nitro:</b> this move you can steer by up to 2 squares each way.</li>
@@ -182,6 +185,8 @@
       <li><span class="ico">💣</span><b>Mine:</b> left where you are. Any car that drives over it crashes.</li>
       <li><span class="ico">📡</span><b>Jammer:</b> the nearest rival ahead (or behind) can't steer on their next move.</li>
       <li><span class="ico">🛡️</span><b>Shield:</b> works by itself: your next crash costs you no turns or lives.</li>
+      <li><span class="ico">🚀</span><b>Rocket:</b> fires along your direction of travel (so you must be moving) until it would leave the track.
+        Pick any point within one square of its line to blow it up: every car on that point or the 8 around it crashes, as if it hit a wall.</li>
     </ul>
     </details>
     <details class="rules-extra">

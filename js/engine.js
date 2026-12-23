@@ -24,7 +24,7 @@
   const SURF = { none: 0, oil: 1, gravel: 2, ice: 3, boost: 4, ramp: 5 };
   // Bitmap values: 0 = off track, 1 = road, 2 = chasm (can be jumped from a ramp).
   const ROAD = 1, CHASM = 2;
-  const GRAVEL_SKIP = 1;    // turns lost when landing in gravel
+  const GRAVEL_SKIP = 3;    // turns lost when landing in gravel (less and it is a faster brake than braking)
 
   // ---------------------------------------------------------------- geometry
 
@@ -246,6 +246,32 @@
     return t.bm[by * t.BW + bx] === ROAD;
   }
 
+  /** Is (x,y) over water (a chasm)? */
+  function chasmAt(t, x, y) {
+    const bx = Math.round(x * RES), by = Math.round(y * RES);
+    if (bx < 0 || by < 0 || bx >= t.BW || by >= t.BH) return false;
+    return t.bm[by * t.BW + bx] === CHASM;
+  }
+
+  /**
+   * Where a car that fell short of a chasm starts again: the point on the
+   * approach from which a car at rest finishes soonest. Put back on the ramp
+   * itself it would be too slow to jump and have to reverse for a run-up.
+   */
+  function runUpPoint(t, f, dist) {
+    const front = f.s + (f.o.fwd || 0) - f.len / 2;
+    let best = null;
+    for (let b = 0; b <= 30; b += 0.5) {
+      const c = centrePoint(t, front - b);
+      const x = Math.round(c.x), y = Math.round(c.y);
+      if (!isOnTrack(t, x, y)) continue;
+      const d = dist(x, y);
+      if (d < INF && (!best || d < best.d)) best = { x, y, d, back: b, cx: c.x, cy: c.y, hx: c.hx, hy: c.hy };
+    }
+    if (best) best.front = front;
+    return best;
+  }
+
   function pointIndex(t, x, y) {
     if (x < 0 || y < 0 || x > t.W || y > t.H) return -1;
     return t.idx[y * t.GW + x];
@@ -330,7 +356,7 @@
     return { dir, t: f };
   }
 
-  function computeStartGrid(t) {
+  function startCandidates(t) {
     const fin = t.cps[0];
     const r = t.cr[0];
     const cand = [];
@@ -338,15 +364,39 @@
       const x = t.px[i], y = t.py[i];
       const side = (x - fin.cx) * fin.tx + (y - fin.cy) * fin.ty;
       const lat = (x - fin.cx) * fin.nx + (y - fin.cy) * fin.ny;
-      if (side > 0 && side <= 6 && Math.abs(lat) <= r - 0.6) cand.push({ x, y, side, lat });
+      if (side > 0 && side <= 8 && Math.abs(lat) <= r - 0.6 && !t.surf[i]) cand.push({ x, y, side, lat });
     }
     cand.sort((a, b) => a.side - b.side || Math.abs(a.lat) - Math.abs(b.lat) || a.lat - b.lat);
+    return cand;
+  }
+
+  function spacedFour(cands) {
     const chosen = [];
-    for (const c of cand) {
+    for (const c of cands) {
       if (chosen.every((o) => Math.hypot(o.x - c.x, o.y - c.y) >= 1.4)) chosen.push(c);
       if (chosen.length === 4) break;
     }
-    return chosen.map((c) => ({ x: c.x, y: c.y }));
+    return chosen;
+  }
+
+  /** A first guess at the grid: the four spaced points nearest the line (made fair by solve()). */
+  function computeStartGrid(t) {
+    return spacedFour(startCandidates(t).filter((c) => c.side <= 6)).map((c) => ({ x: c.x, y: c.y }));
+  }
+
+  /**
+   * Make the grid fair: four spaced slots that are all the same number of moves
+   * from the finish. Slots nearest the line win; a point further down the road can
+   * be a whole move quicker, which would hand that slot the race.
+   */
+  function fairStartGrid(t, dist) {
+    const cands = startCandidates(t).map((c) => ({ ...c, d: dist(c.x, c.y) })).filter((c) => c.d < INF);
+    const ds = [...new Set(cands.map((c) => c.d))].sort((a, b) => b - a);
+    for (const d of ds) {
+      const four = spacedFour(cands.filter((c) => c.d === d));
+      if (four.length === 4) return four.map((c) => ({ x: c.x, y: c.y }));
+    }
+    return t.startGrid;
   }
 
   /** Point on the centre line at arc length s (wraps round the lap), with its heading. */
@@ -516,6 +566,10 @@
       if (pi < 0) return INF;
       return table[pi * NV + (vy + VMAX) * VD + (vx + VMAX)];
     }
+    t.startGrid = fairStartGrid(t, (x, y) => lookup(final, x, y, 0, 0));
+    for (const f of t.features) {
+      if (f.type === 'chasm') f.runUp = runUpPoint(t, f, (x, y) => lookup(final, x, y, 0, 0));
+    }
     const g = t.startGrid[0];
     return {
       final: (x, y, vx, vy) => lookup(final, x, y, vx, vy),
@@ -527,7 +581,7 @@
 
   const API = {
     RES, VMAX, INF, SURF, GRAVEL_SKIP,
-    buildTrack, solve, segOK, exitPoint, crossLine, isOnTrack, pointIndex, onTrackF, arcPosition,
+    buildTrack, solve, segOK, exitPoint, crossLine, isOnTrack, pointIndex, onTrackF, chasmAt, arcPosition,
     surfaceAt, isRamp, accelAllowed, landVelocity, inShape, centrePoint,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;

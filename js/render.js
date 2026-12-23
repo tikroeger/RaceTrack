@@ -184,6 +184,19 @@
           }
           ctx.stroke();
         }
+        // run-up line: where a car that fell in starts again
+        const r = f.runUp;
+        if (r) {
+          const nx = -r.hy, ny = r.hx, half = (f.w - 2) / 2;
+          ctx.strokeStyle = '#2f6fb8';
+          ctx.lineWidth = 3 * px;
+          ctx.setLineDash([5 * px, 4 * px]);
+          ctx.beginPath();
+          ctx.moveTo(r.cx + nx * half, r.cy + ny * half);
+          ctx.lineTo(r.cx - nx * half, r.cy - ny * half);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
       } else if (f.type === 'pillar') {
         const rr = f.r;
         ctx.beginPath(); ctx.arc(f.cx, f.cy, rr, 0, Math.PI * 2);
@@ -518,7 +531,9 @@
       }
 
       // Move choices for the current human player, on top of the cars so bump targets stay visible
-      if (view.options && !anim && !game.over) this.drawOptions(cur, view, px);
+      if (view.rocket && !anim && !game.over) this.drawRocketAim(game, view, px);
+      else if (view.options && !anim && !game.over) this.drawOptions(cur, view, px);
+      if (view.blast) this.drawBlast(view.blast, px);
 
     }
 
@@ -645,6 +660,55 @@
           }
         }
       }
+    }
+
+    /** Aiming a rocket: its line, the points it can go off at, and the blast around the hovered one. */
+    drawRocketAim(game, view, px) {
+      const ctx = this.ctx, r = view.rocket;
+      ctx.strokeStyle = 'rgba(232, 89, 12, 0.8)';
+      ctx.lineWidth = 2 * px;
+      ctx.setLineDash([5 * px, 4 * px]);
+      ctx.beginPath(); ctx.moveTo(r.from.x, r.from.y); ctx.lineTo(r.to.x, r.to.y); ctx.stroke();
+      ctx.setLineDash([]);
+      const h = view.rocketHover;
+      if (h) {
+        ctx.fillStyle = 'rgba(214, 40, 40, 0.18)';
+        ctx.strokeStyle = 'rgba(214, 40, 40, 0.75)';
+        ctx.lineWidth = 2 * px;
+        ctx.beginPath(); roundRect(ctx, h.x - 1.4, h.y - 1.4, 2.8, 2.8, 0.4); ctx.fill(); ctx.stroke();
+        for (const v of game.rocketVictims(h.x, h.y, game.player)) {
+          ctx.strokeStyle = '#d62828'; ctx.lineWidth = 3 * px;
+          ctx.beginPath(); ctx.arc(v.x, v.y, 0.62, 0, Math.PI * 2); ctx.stroke();
+        }
+      }
+      for (const q of r.points) {
+        const on = h && h.x === q.x && h.y === q.y;
+        ctx.beginPath(); ctx.arc(q.x, q.y, on ? 0.26 : 0.16, 0, Math.PI * 2);
+        ctx.fillStyle = on ? '#e8590c' : '#fff';
+        ctx.fill();
+        ctx.strokeStyle = '#e8590c'; ctx.lineWidth = 1.5 * px; ctx.stroke();
+      }
+    }
+
+    /** The rocket in flight, then the explosion. */
+    drawBlast(b, px) {
+      const ctx = this.ctx;
+      const fly = 0.35;
+      if (b.f < fly) {
+        const g = b.f / fly;
+        const x = b.from.x + (b.x - b.from.x) * g, y = b.from.y + (b.y - b.from.y) * g;
+        ctx.strokeStyle = 'rgba(120, 120, 120, 0.5)'; ctx.lineWidth = 3 * px;
+        ctx.beginPath(); ctx.moveTo(b.from.x, b.from.y); ctx.lineTo(x, y); ctx.stroke();
+        ctx.fillStyle = '#e8590c';
+        ctx.beginPath(); ctx.arc(x, y, 0.22, 0, Math.PI * 2); ctx.fill();
+        return;
+      }
+      const g = (b.f - fly) / (1 - fly);
+      ctx.globalAlpha = 1 - g * 0.8;
+      ctx.fillStyle = 'rgba(255, 150, 40, 0.35)';
+      ctx.beginPath(); roundRect(ctx, b.x - 1.4, b.y - 1.4, 2.8, 2.8, 0.4); ctx.fill();
+      drawBurst(ctx, b.x, b.y, 0.6 + 1.2 * g, px);
+      ctx.globalAlpha = 1;
     }
 
     drawItems(game, px) {

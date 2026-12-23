@@ -75,6 +75,8 @@ for (const def of TRACKS) {
   if (t.closureError > 6) problems.push(`path does not close (off by ${t.closureError.toFixed(2)})`);
   if (t.turnError > 0.5) problems.push(`heading does not close (off by ${t.turnError.toFixed(1)}°)`);
   if (t.widthError > 0.01) problems.push(`width does not return to ${def.width}`);
+  const slotDist = new Set(t.startGrid.map((p) => sol.final(p.x, p.y, 0, 0)));
+  if (slotDist.size > 1) problems.push(`start slots are unfair: ${[...slotDist].join('/')} moves`);
   if (g.gap < 1) problems.push(`track sections too close (gap ${g.gap.toFixed(2)} near ${g.where.map((v) => v.toFixed(1)).join(',')})`);
   if (t.startGrid.length < 4) problems.push(`only ${t.startGrid.length} start positions`);
   if (sol.par === E.INF) problems.push('no way round the track');

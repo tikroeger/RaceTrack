@@ -6,7 +6,7 @@
   const E = window.RTEngine;
   const { TRACKS, DIFFICULTY } = window.RTTracks;
   const { Game, CRASH_RULES, ITEMS } = window.RTGame;
-  const ITEM_ICONS = { nitro: '⚡', oil: '🛢️', mine: '💣', jammer: '📡', shield: '🛡️' };
+  const ITEM_ICONS = { nitro: '⚡', oil: '🛢️', mine: '💣', jammer: '📡', shield: '🛡️', rocket: '🚀' };
   const { Renderer, drawThumb } = window.RTRender;
 
   const PLAYER_COLORS = ['#1d6fd8', '#e8590c', '#2a9d4b', '#8e44c9'];
@@ -61,10 +61,31 @@
       { name: 'Player 4', type: 'off' },
     ],
   };
-  const settings = Object.assign({}, defaults, store.get('settings', {}));
-  if (!TRACKS.some((t) => t.id === settings.trackId)) settings.trackId = defaults.trackId;
-  if (!Array.isArray(settings.players) || settings.players.length !== 4) settings.players = defaults.players;
-  const records = store.get('records', {});
+  /** Stored settings may be old or damaged: keep only what makes sense. */
+  function loadSettings() {
+    const raw = store.get('settings', {});
+    const s = Object.assign({}, defaults, raw && typeof raw === 'object' ? raw : {});
+    if (!TRACKS.some((t) => t.id === s.trackId)) s.trackId = defaults.trackId;
+    s.laps = [1, 2, 3].includes(Number(s.laps)) ? Number(s.laps) : defaults.laps;
+    if (!Object.prototype.hasOwnProperty.call(CRASH_RULES, s.crashRule)) s.crashRule = defaults.crashRule;
+    s.assist = [0, 1, 2].includes(Number(s.assist)) ? Number(s.assist) : defaults.assist;
+    for (const k of ['features', 'slipstream', 'bumping', 'items', 'hazards', 'panelFolded']) s[k] = typeof s[k] === 'boolean' ? s[k] : defaults[k];
+    const players = Array.isArray(s.players) && s.players.length === 4 ? s.players : defaults.players;
+    s.players = players.map((p, i) => ({
+      name: p && p.name != null ? String(p.name).slice(0, 16) : defaults.players[i].name,
+      type: p && TYPES.some((t) => t[0] === p.type) ? p.type : defaults.players[i].type,
+    }));
+    return s;
+  }
+  const settings = loadSettings();
+  const records = (() => {
+    const r = store.get('records', {});
+    const out = {};
+    if (r && typeof r === 'object' && !Array.isArray(r)) {
+      for (const [k, v] of Object.entries(r)) if (v && Number.isFinite(v.time)) out[k] = { time: v.time, name: String(v.name || '') };
+    }
+    return out;
+  })();
 
   // ---------------------------------------------------------- track cache
 
@@ -94,7 +115,8 @@
   function recordKey(id, laps) {
     const def = TRACKS.find((t) => t.id === id);
     return id + ':' + laps + (featureList(def).length && !settings.features ? ':plain' : '') +
-      (hazardList(def).length && !settings.hazards ? ':calm' : '');
+      (hazardList(def).length && !settings.hazards ? ':calm' : '') +
+      (settings.items ? ':items' : '') + (settings.slipstream ? ':tow' : '') + (settings.bumping ? ':bump' : '');
   }
 
   // ------------------------------------------------------------ setup UI
@@ -302,6 +324,8 @@
   }
 
   function beginTurn() {
+    view.rocket = null;
+    view.rocketHover = null;
     view.hint = null;
     view.hover = null;
     view.options = null;
@@ -441,10 +465,64 @@
     else if (u.item === 'oil') log(`${who(p)} drops an oil slick. 🛢️`);
     else if (u.item === 'mine') log(`${who(p)} lays a mine. 💣`);
     else if (u.item === 'jammer') log(`${who(p)} jams ${who(u.target)}: no steering next move! 📡`);
+    else if (u.item === 'rocket') {
+      if (!u.hits.length) log(`${who(p)} fires a rocket 🚀 … and hits nothing.`);
+      for (const h of u.hits) log(`${who(p)}'s rocket 🚀 hits ${who(h.car)}${penaltyText(h)}`);
+      blast(u);
+    }
+  }
+
+  /** The rocket's flight and explosion, drawn over the board for a moment. */
+  function blast(u) {
+    const start = performance.now(), dur = fastForward() ? 200 : 700;
+    view.blast = { from: u.from, x: u.target.x, y: u.target.y, f: 0 };
+    (function frame(now) {
+      if (!view.blast || !game) return;
+      view.blast.f = Math.min(1, (now - start) / dur);
+      if (view.blast.f >= 1) view.blast = null;
+      render();
+      if (view.blast) requestAnimationFrame(frame);
+    })(start);
+  }
+
+  function aiming() { return !!view.rocket; }
+
+  function stopAiming() {
+    if (!view.rocket) return;
+    view.rocket = null;
+    view.rocketHover = null;
+    updateSide();
+    render();
+  }
+
+  function fireRocket(target) {
+    const p = game.player;
+    const u = game.useItem(target);
+    view.rocket = null;
+    view.rocketHover = null;
+    if (!u) { updateSide(); render(); return; }
+    describeUse(u);
+    if (game.over) { beginTurn(); return; }
+    view.options = game.options(p);
+    view.hint = null;
+    view.hover = null;
+    updateSide();
+    render();
   }
 
   function useItem() {
     if (!game || busy || game.over || game.player.type !== 'human') return;
+    if (game.player.item === 'rocket') {
+      // the rocket needs a target: show where it can go off
+      if (aiming()) { stopAiming(); return; }
+      if (!game.canUseItem(game.player)) return;
+      view.rocket = game.rocketTargets(game.player);
+      view.rocketHover = null;
+      view.hover = null;
+      updateSide();
+      render();
+      return;
+    }
     const u = game.useItem();
     if (!u) return;
     describeUse(u);
@@ -465,7 +543,8 @@
     if (ev.tow) log(`${who(p)} catches ${who(ev.tow)}'s slipstream: +1 speed.`);
     if (ev.bump) {
       const b = ev.bump;
-      if (b.off) log(`${who(p)} shoves ${who(b.car)} off the track!` + (b.dnf ? ` ${who(b.car)} is out.` : ''));
+      if (b.off) log(`${who(p)} shoves ${who(b.car)} ${b.mine ? 'onto a mine 💣' : b.into ? 'into the ' + b.into : 'off the track'}!` + (b.dnf ? ` ${who(b.car)} is out.` : ''));
+      if (b.finished) log(`${who(b.car)} is shoved over the line and takes the chequered flag! 🏁`);
       else log(`${who(p)} bumps ${who(b.car)}${b.dnf ? ', who is out of lives' : ''}.`);
       if (b.selfOut) log(`${who(p)} is out of lives too.`);
     }
@@ -594,6 +673,9 @@
     const human = !game.over && p.type === 'human' && !busy;
     $('btn-use').hidden = !it || p.item === 'shield';
     $('btn-use').disabled = !human || !game.canUseItem(p);
+    $('btn-use').firstChild.textContent = aiming() ? 'Cancel ' : 'Use ';
+    if (aiming()) $('item-help').textContent = 'Click a highlighted point to fire. Every car on it or next to it crashes.';
+    else if (p.item === 'rocket' && !game.canUseItem(p)) $('item-help').textContent = 'Fires along your direction of travel, so get moving first.';
   }
 
   function renderPad() {
@@ -610,7 +692,7 @@
         b.addEventListener('click', () => pick(ax, ay));
         b.addEventListener('mouseenter', () => {
           const o = findOption(ax, ay);
-          if (o && !o.locked) { view.hover = o; render(); }
+          if (o && !o.locked && !o.occupied) { view.hover = o; render(); }
         });
         b.addEventListener('mouseleave', () => { view.hover = null; render(); });
         pad.appendChild(b);
@@ -636,6 +718,7 @@
 
   function pick(ax, ay) {
     if (!game || busy || game.over || game.player.type !== 'human') return;
+    if (aiming()) { view.rocket = null; view.rocketHover = null; }
     const o = findOption(ax, ay);
     if (!o || o.occupied || o.locked) return;
     doMove(ax, ay);
@@ -687,13 +770,34 @@
     return best;
   }
 
+  function rocketTargetAt(e) {
+    const rect = canvas.getBoundingClientRect();
+    const g = renderer.toGrid(e.clientX - rect.left, e.clientY - rect.top);
+    let best = null, bd = 0.6;
+    for (const q of view.rocket.points) {
+      const d = Math.hypot(q.x - g.x, q.y - g.y);
+      if (d < bd) { bd = d; best = q; }
+    }
+    return best;
+  }
+
   canvas.addEventListener('mousemove', (e) => {
+    if (aiming() && !busy) {
+      const q = rocketTargetAt(e);
+      if (q !== view.rocketHover) { view.rocketHover = q; render(); }
+      return;
+    }
     if (!view.options || busy) return;
     const o = optionAt(e);
     if (o !== view.hover) { view.hover = o && !o.occupied && !o.locked ? o : null; render(); }
   });
   canvas.addEventListener('mouseleave', () => { if (view.hover) { view.hover = null; render(); } });
   canvas.addEventListener('click', (e) => {
+    if (aiming() && !busy) {
+      const q = rocketTargetAt(e);
+      if (q) fireRocket(q);
+      return;
+    }
     if (!view.options || busy) return;
     const o = optionAt(e);
     if (o) pick(o.ax, o.ay);
@@ -707,13 +811,14 @@
   }
 
   document.addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     if (document.querySelector('dialog[open]')) return;
     if (e.target.closest('input, select, textarea')) return;
     if ($('race').hidden) return;
     if (e.code === 'KeyH') { showHint(); e.preventDefault(); return; }
     if (e.code === 'KeyP') { setFolded(!settings.panelFolded); e.preventDefault(); return; }
     if (e.code === 'KeyU') { useItem(); e.preventDefault(); return; }
+    if (e.code === 'Escape' && aiming()) { stopAiming(); e.preventDefault(); return; }
     const k = KEYS[e.code];
     if (k) { pick(k[0], k[1]); e.preventDefault(); }
   });
@@ -744,20 +849,44 @@
   }
   guarded($('btn-restart'), newGame);
   guarded($('btn-new'), showSetup);
+  document.querySelector('.brand').addEventListener('click', (e) => {
+    e.preventDefault();
+    if (!game) return;
+    if (settings.panelFolded && !game.over) setFolded(false); // so the "Sure?" can be seen
+    $('btn-new').click(); // asks "Sure?" mid-race
+  });
   $('btn-results-again').addEventListener('click', () => { $('dlg-results').close(); newGame(); });
   $('btn-results-new').addEventListener('click', showSetup);
   $('btn-results-view').addEventListener('click', () => $('dlg-results').close());
   $('btn-rules').addEventListener('click', () => $('dlg-rules').showModal());
   $('btn-rules-close').addEventListener('click', () => $('dlg-rules').close());
   for (const d of document.querySelectorAll('dialog')) {
-    d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+    d.addEventListener('click', (e) => {
+      if (e.target !== d) return;
+      const r = d.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close();
+    });
   }
 
-  let resizeQueued = false;
+  let resizeQueued = false, lastW = window.innerWidth, lastH = window.innerHeight, thumbTimer = null;
   window.addEventListener('resize', () => {
-    if (resizeQueued || !game) return;
+    const w = window.innerWidth, h = window.innerHeight;
+    // on phones the URL bar comes and goes while scrolling: ignore small height-only changes
+    const narrow = window.matchMedia('(max-width: 980px)').matches;
+    if (narrow && w === lastW && Math.abs(h - lastH) < 160) return;
+    const widthChanged = w !== lastW;
+    lastW = w; lastH = h;
+    if (!game) {
+      if (widthChanged && !$('setup').hidden) { clearTimeout(thumbTimer); thumbTimer = setTimeout(drawThumbs, 150); }
+      return;
+    }
+    if (resizeQueued) return;
     resizeQueued = true;
-    requestAnimationFrame(() => { resizeQueued = false; fitBoard(game.track); renderer.resize(); render(); followCar(game.player, false); });
+    requestAnimationFrame(() => {
+      resizeQueued = false;
+      if (!game) return;
+      fitBoard(game.track); renderer.resize(); render(); followCar(game.player, false);
+    });
   });
 
   // --------------------------------------------------------------- init

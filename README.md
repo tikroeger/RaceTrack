@@ -8,7 +8,7 @@ track drawn on squared paper, where all that matters is momentum.
 - **14 tracks** from Easy to Expert, 1–3 laps, with a par (perfect-lap move count) and a local best time for each
 - Optional **track features**: oil, ice, gravel traps, boost pads, tyre stacks and a broken bridge to jump
 - Optional **car contact**: slipstream tows, bumping other cars, and a 3-lives crash rule
-- Optional **item boxes**: nitro, oil drops, mines, jammers and shields, on every track
+- Optional **item boxes**: nitro, oil drops, mines, jammers, shields and rockets, on every track
 - Optional **moving hazards**: level-crossing trains, rolling boulders and wandering sheep
 - Optional **driving aids**: mark moves that crash, or moves you can no longer recover from, plus a hint button
 - Mouse, touch, on-screen pad or keyboard (`Q W E / A S D / Z X C` or the number pad, `H` for a hint)
@@ -25,6 +25,9 @@ track drawn on squared paper, where all that matters is momentum.
 4. You can't end a move on another car.
 5. Cross the chequered line after a full lap. Fewest moves wins. A time like 31.4 means
    the line was crossed 40% of the way into move 32.
+6. Grid positions are drawn by lot, and who moves first rotates every round. (Moving
+   first is worth a lot: you take the free line. Bot races showed the first mover
+   winning more than twice as often as the last.)
 
 ## Track features (optional)
 
@@ -33,9 +36,9 @@ track drawn on squared paper, where all that matters is momentum.
 | Boost pad | Landing on it adds one square of speed in its direction |
 | Oil | A car that lands on it while moving can't steer on its next move |
 | Ice | No diagonal steering: change speed along one axis only |
-| Gravel | Stops the car dead and costs a turn |
+| Gravel | Stops the car dead and costs 3 turns, so it is never a shortcut, but it beats the wall |
 | Tyre stack | Solid obstacle |
-| Ramp + water | A move that starts on the ramp may fly over the water |
+| Ramp + water | A move that starts on the ramp may fly over the water. Fall short and you restart at the dashed run-up line, where there's room to build up speed |
 
 The solver models all of them, so the computer drivers, hints and par stay exact.
 
@@ -59,6 +62,7 @@ move with `U`:
 | 💣 Mine | Left where you are; any car that drives over it crashes (20 rounds) |
 | 📡 Jammer | The nearest rival ahead (or behind) can't steer on their next move |
 | 🛡️ Shield | Passive: your next crash costs no turns or lives |
+| 🚀 Rocket | Fires along your direction of travel; pick a point within one square of its line to blow it up, and every car on that point or the 8 around it crashes |
 
 Computer drivers use items too, and steer round mines and slicks.
 
