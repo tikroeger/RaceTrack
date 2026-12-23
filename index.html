@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RaceTrack: the graph-paper racing game</title>
+  <meta name="description" content="RaceTrack, the classic pencil-and-paper racing game, in your browser. 1 to 4 players, computer drivers, and seven tracks from easy to expert.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23fbf8f0'/%3E%3Cpath d='M0 0h4v4H0zM8 0h4v4H8zM4 4h4v4H4zM12 4h4v4h-4zM0 8h4v4H0zM8 8h4v4H8zM4 12h4v4H4zM12 12h4v4h-4z' fill='%232b2a33'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="RaceTrack home">
+      <span class="logo">Race<span>Track</span></span>
+      <span class="tag">pencil, paper &amp; momentum</span>
+    </a>
+    <nav>
+      <button type="button" class="btn ghost" id="btn-rules">How to play</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- ============================== SETUP ============================== -->
+    <section id="setup" class="screen">
+      <div class="setup-grid">
+        <div class="panel">
+          <h2><span class="step">1</span> Pick a track</h2>
+          <div id="track-list" class="track-list" role="listbox" aria-label="Tracks"></div>
+        </div>
+
+        <div class="panel setup-side">
+          <h2><span class="step">2</span> Drivers</h2>
+          <div id="player-list" class="player-list"></div>
+
+          <h2><span class="step">3</span> Race rules</h2>
+          <div class="field">
+            <span class="field-label">Laps</span>
+            <div class="seg" id="laps" role="radiogroup" aria-label="Laps">
+              <button type="button" data-laps="1">1</button>
+              <button type="button" data-laps="2">2</button>
+              <button type="button" data-laps="3">3</button>
+            </div>
+          </div>
+          <label class="field">
+            <span class="field-label">Crashes</span>
+            <select id="crash-rule"></select>
+          </label>
+          <label class="field">
+            <span class="field-label">Driving aids</span>
+            <select id="assist">
+              <option value="0">None: you're on your own</option>
+              <option value="1">Mark moves that crash</option>
+              <option value="2">Also mark moves you can't recover from</option>
+            </select>
+          </label>
+          <p id="setup-error" class="setup-error" role="alert"></p>
+          <button type="button" id="btn-start" class="btn primary big">Start the race</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== RACE =============================== -->
+    <section id="race" class="screen" hidden>
+      <div class="board-wrap">
+        <div class="board"><canvas id="board" aria-label="Race track"></canvas></div>
+      </div>
+      <aside class="race-side">
+        <div id="turn-banner" class="turn-banner" aria-live="polite"></div>
+
+        <div class="controls">
+          <div class="pad" id="pad" aria-label="Change speed"></div>
+          <div class="controls-help">
+            <p>Pick one of the nine dots around the
+              <b>ghost point</b> (where your car goes if you keep your speed).</p>
+            <p class="keys">Keys: the 3&times;3 block <kbd>Q</kbd><kbd>W</kbd><kbd>E</kbd> &hellip; <kbd>Z</kbd><kbd>X</kbd><kbd>C</kbd>
+              or the number pad. <kbd>H</kbd> hint.</p>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button type="button" class="btn" id="btn-hint">Hint</button>
+          <button type="button" class="btn" id="btn-restart">Restart</button>
+          <button type="button" class="btn" id="btn-new">New race</button>
+        </div>
+
+        <h3>Standings <span id="race-meta" class="meta"></span></h3>
+        <ol id="standings" class="standings"></ol>
+
+        <h3>Race log</h3>
+        <ol id="log" class="log"></ol>
+      </aside>
+    </section>
+  </main>
+
+  <footer class="foot">
+    RaceTrack is a classic pencil-and-paper game, played on squared paper since the 1960s. This is a free browser version.
+  </footer>
+
+  <!-- ============================== DIALOGS ============================== -->
+  <dialog id="dlg-results" class="dialog">
+    <h2 id="results-title">Results</h2>
+    <p id="results-sub" class="sub"></p>
+    <table class="results">
+      <thead><tr><th>#</th><th>Driver</th><th>Time</th><th>Crashes</th></tr></thead>
+      <tbody id="results-body"></tbody>
+    </table>
+    <p id="results-note" class="note"></p>
+    <div class="dialog-actions">
+      <button type="button" class="btn" id="btn-results-view">Look at the track</button>
+      <button type="button" class="btn" id="btn-results-new">New race</button>
+      <button type="button" class="btn primary" id="btn-results-again">Race again</button>
+    </div>
+  </dialog>
+
+  <dialog id="dlg-rules" class="dialog rules">
+    <h2>How to play</h2>
+    <ol>
+      <li><b>Momentum.</b> Each turn your car repeats its last move. That point is the <em>ghost point</em>.</li>
+      <li><b>Steer.</b> You may land on the ghost point or any of the 8 points around it. That changes your speed
+        by at most one square sideways and one square up or down per turn, so plan your braking early.</li>
+      <li><b>Stay on the track.</b> The whole line of your move has to stay on the track. If it leaves the track you
+        <b>crash</b>: your car stops dead, goes back to where the move began, and you miss two turns
+        (or four, or you're out of the race, depending on the race rules).</li>
+      <li><b>No parking on other cars.</b> You can't end your move on a point where another car is. Driving <em>through</em> one is fine.</li>
+      <li><b>Win.</b> Go round the track in the direction of the arrows and cross the chequered line.
+        The fewest moves wins. If two cars finish in the same round, the one that crossed the line earlier in its move wins,
+        so times like <i>31.4</i> mean the line was crossed 40% of the way into move 32.</li>
+    </ol>
+    <p class="sub">Crash markers and the <b>Hint</b> button are driving aids; you can switch them off in the race rules. Computer drivers come in three levels. <b>Hard</b> drives the mathematically fastest line: beat it and you've driven a perfect race.
+      <b>Par</b> on each track is the fewest moves a perfect lap can take.</p>
+    <div class="dialog-actions">
+      <button type="button" class="btn primary" id="btn-rules-close">Got it</button>
+    </div>
+  </dialog>
+
+  <script src="js/engine.js"></script>
+  <script src="js/tracks.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>

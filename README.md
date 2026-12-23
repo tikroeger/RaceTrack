@@ -1,0 +1,58 @@
+# RaceTrack
+
+The classic pencil-and-paper racing game, in the browser. Steer a car round a
+track drawn on squared paper, where all that matters is momentum.
+
+- **1–4 players**: any mix of humans (hot-seat on one device) and computer drivers
+- **Computer drivers** at three levels. *Hard* drives the mathematically fastest line.
+- **7 tracks** from Easy to Expert, 1–3 laps, with a par (perfect-lap move count) and a local best time for each
+- Optional **driving aids**: mark moves that crash, or moves you can no longer recover from, plus a hint button
+- Mouse, touch, on-screen pad or keyboard (`Q W E / A S D / Z X C` or the number pad, `H` for a hint)
+
+## Rules
+
+1. Each turn your car repeats its last move. That point is the *ghost point*.
+2. You may land on the ghost point or any of the 8 grid points around it.
+3. The whole move must stay on the track. Leaving it is a crash: you're stopped and
+   sent back to where the move began, and you miss 2 turns. The other race rules
+   are 4 turns, or out of the race.
+4. You can't end a move on another car.
+5. Cross the chequered line after a full lap. Fewest moves wins. A time like 31.4 means
+   the line was crossed 40% of the way into move 32.
+
+## Playing / hosting
+
+It's a static site with no build step and no dependencies. Open `index.html`, or
+serve the folder:
+
+```sh
+python3 -m http.server
+```
+
+To publish it with GitHub Pages: *Settings → Pages → Deploy from a branch →
+`main` / root*.
+
+## How it works
+
+| File | What |
+| --- | --- |
+| `js/tracks.js` | Track definitions, drawn turtle-style (`['S', len]`, `['R', deg, radius]`, …) |
+| `js/engine.js` | Builds track geometry, checks moves, and the solver |
+| `js/game.js` | Rules, turns, crashes, laps and computer drivers (no DOM) |
+| `js/render.js` | Canvas drawing |
+| `js/ui.js` | Screens, input and the turn loop |
+
+The solver runs a backwards breadth-first search over every
+(position, velocity) state of a track. That gives the exact number of moves
+to the finish from anywhere. It drives the AI, the hint, the "can't recover"
+warnings and each track's par. It takes a few tens of milliseconds per track.
+
+### Adding a track
+
+Add an entry to `js/tracks.js`. Every track starts on the finish line heading
+right. Then check it:
+
+```sh
+node tools/check-tracks.js --svg /tmp/tracks   # closes? no shortcuts? solvable? par?
+node tools/simulate.js 20 2                    # computer drivers race each other
+```

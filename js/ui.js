@@ -1,0 +1,520 @@
+/*
+ * Screens, input and the turn loop.
+ */
+(function () {
+  'use strict';
+  const E = window.RTEngine;
+  const { TRACKS, DIFFICULTY } = window.RTTracks;
+  const { Game, CRASH_RULES } = window.RTGame;
+  const { Renderer, drawThumb } = window.RTRender;
+
+  const PLAYER_COLORS = ['#1d6fd8', '#e8590c', '#2a9d4b', '#8e44c9'];
+  const TYPES = [
+    ['off', 'Not racing'],
+    ['human', 'Human'],
+    ['easy', 'Computer: Easy'],
+    ['medium', 'Computer: Medium'],
+    ['hard', 'Computer: Hard'],
+  ];
+  const TYPE_SHORT = { human: '', easy: 'CPU easy', medium: 'CPU medium', hard: 'CPU hard' };
+  const ARROWS = { '-1,-1': '↖', '0,-1': '↑', '1,-1': '↗', '-1,0': '←', '0,0': '•', '1,0': '→', '-1,1': '↙', '0,1': '↓', '1,1': '↘' };
+  const KEYS = {
+    KeyQ: [-1, -1], KeyW: [0, -1], KeyE: [1, -1],
+    KeyA: [-1, 0], KeyS: [0, 0], KeyD: [1, 0],
+    KeyZ: [-1, 1], KeyX: [0, 1], KeyC: [1, 1],
+    Numpad7: [-1, -1], Numpad8: [0, -1], Numpad9: [1, -1],
+    Numpad4: [-1, 0], Numpad5: [0, 0], Numpad6: [1, 0],
+    Numpad1: [-1, 1], Numpad2: [0, 1], Numpad3: [1, 1],
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  // ------------------------------------------------------------ persistence
+
+  const store = {
+    get(key, fallback) {
+      try { const v = localStorage.getItem('racetrack.' + key); return v ? JSON.parse(v) : fallback; }
+      catch (e) { return fallback; }
+    },
+    set(key, value) {
+      try { localStorage.setItem('racetrack.' + key, JSON.stringify(value)); } catch (e) { /* private mode */ }
+    },
+  };
+
+  const defaults = {
+    trackId: TRACKS[0].id,
+    laps: 1,
+    crashRule: 'soft',
+    assist: 1,
+    players: [
+      { name: 'Player 1', type: 'human' },
+      { name: 'Player 2', type: 'medium' },
+      { name: 'Player 3', type: 'off' },
+      { name: 'Player 4', type: 'off' },
+    ],
+  };
+  const settings = Object.assign({}, defaults, store.get('settings', {}));
+  if (!TRACKS.some((t) => t.id === settings.trackId)) settings.trackId = defaults.trackId;
+  if (!Array.isArray(settings.players) || settings.players.length !== 4) settings.players = defaults.players;
+  const records = store.get('records', {});
+
+  // ---------------------------------------------------------- track cache
+
+  const cache = {};
+  function getTrack(id) {
+    if (!cache[id]) {
+      const track = E.buildTrack(TRACKS.find((t) => t.id === id));
+      cache[id] = { track, solver: E.solve(track) };
+    }
+    return cache[id];
+  }
+
+  // ------------------------------------------------------------ setup UI
+
+  function renderTrackList() {
+    const list = $('track-list');
+    list.innerHTML = '';
+    for (const def of TRACKS) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'track-card';
+      card.setAttribute('role', 'option');
+      card.dataset.id = def.id;
+      card.innerHTML = `
+        <canvas></canvas>
+        <div class="info">
+          <div class="name-row"><span class="name">${esc(def.name)}</span>
+            <span class="diff diff-${def.difficulty}">${DIFFICULTY[def.difficulty]}</span></div>
+          <div class="blurb">${esc(def.blurb)}</div>
+          <div class="stats"><span>Par <b class="par">…</b> moves/lap</span><span class="rec"></span></div>
+        </div>`;
+      card.addEventListener('click', () => { settings.trackId = def.id; saveSettings(); updateTrackSelection(); });
+      list.appendChild(card);
+    }
+    updateTrackSelection();
+    // Draw previews one at a time so the page appears immediately.
+    let i = 0;
+    (function next() {
+      if (i >= TRACKS.length) return;
+      const def = TRACKS[i++];
+      const card = list.querySelector(`[data-id="${def.id}"]`);
+      const { track, solver } = getTrack(def.id);
+      drawThumb(card.querySelector('canvas'), track);
+      card.querySelector('.par').textContent = solver.par;
+      setTimeout(next, 0);
+    })();
+  }
+
+  function updateTrackSelection() {
+    for (const card of document.querySelectorAll('.track-card')) {
+      card.setAttribute('aria-selected', card.dataset.id === settings.trackId ? 'true' : 'false');
+      const rec = records[card.dataset.id + ':' + settings.laps];
+      card.querySelector('.rec').innerHTML = rec
+        ? `Best (${settings.laps} lap${settings.laps > 1 ? 's' : ''}) <b>${rec.time.toFixed(1)}</b> by ${esc(rec.name)}`
+        : '';
+    }
+  }
+
+  function renderPlayers() {
+    const list = $('player-list');
+    list.innerHTML = '';
+    settings.players.forEach((p, i) => {
+      const row = document.createElement('div');
+      row.className = 'player-row' + (p.type === 'off' ? ' off' : '');
+      row.innerHTML = `
+        <span class="swatch" style="background:${PLAYER_COLORS[i]}"></span>
+        <input type="text" maxlength="16" aria-label="Name of driver ${i + 1}" value="${esc(p.name)}">
+        <select aria-label="Driver ${i + 1}">${TYPES.map(([v, l]) => `<option value="${v}"${v === p.type ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+      const input = row.querySelector('input');
+      const select = row.querySelector('select');
+      input.addEventListener('input', () => { p.name = input.value; saveSettings(); });
+      select.addEventListener('change', () => {
+        p.type = select.value;
+        row.classList.toggle('off', p.type === 'off');
+        saveSettings();
+      });
+      list.appendChild(row);
+    });
+  }
+
+  function renderRules() {
+    for (const b of document.querySelectorAll('#laps button')) {
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(Number(b.dataset.laps) === settings.laps));
+    }
+    const sel = $('crash-rule');
+    sel.innerHTML = Object.entries(CRASH_RULES).map(([k, r]) => `<option value="${k}"${k === settings.crashRule ? ' selected' : ''}>${r.label}</option>`).join('');
+    $('assist').value = String(settings.assist);
+  }
+
+  function saveSettings() { store.set('settings', settings); }
+
+  $('laps').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    settings.laps = Number(b.dataset.laps);
+    saveSettings();
+    renderRules();
+    updateTrackSelection();
+  });
+  $('crash-rule').addEventListener('change', (e) => { settings.crashRule = e.target.value; saveSettings(); });
+  $('assist').addEventListener('change', (e) => {
+    settings.assist = Number(e.target.value);
+    saveSettings();
+    view.assist = settings.assist;
+  });
+
+  // ------------------------------------------------------------- race
+
+  const canvas = $('board');
+  const renderer = new Renderer(canvas);
+  let game = null;
+  let entrants = [];
+  let timer = null;
+  let busy = false;
+  const view = { game: null, options: null, hover: null, hint: null, anim: null, assist: settings.assist };
+
+  function startRace() {
+    const active = settings.players
+      .map((p, i) => ({ ...p, color: PLAYER_COLORS[i], slot: i }))
+      .filter((p) => p.type !== 'off');
+    if (!active.length) {
+      $('setup-error').textContent = 'Add at least one driver.';
+      return;
+    }
+    $('setup-error').textContent = '';
+    entrants = active.map((p, i) => ({
+      name: (p.name || '').trim() || (p.type === 'human' ? 'Player ' + (p.slot + 1) : 'CPU ' + (p.slot + 1)),
+      color: p.color,
+      type: p.type,
+    }));
+    newGame();
+  }
+
+  function newGame() {
+    clearTimeout(timer);
+    const { track, solver } = getTrack(settings.trackId);
+    game = new Game(track, solver, { laps: settings.laps, crashRule: settings.crashRule, players: entrants });
+    game.hadHumans = entrants.some((p) => p.type === 'human');
+    view.game = game;
+    view.anim = null;
+    view.assist = settings.assist;
+    $('log').innerHTML = '';
+    $('setup').hidden = true;
+    $('race').hidden = false;
+    $('dlg-results').open && $('dlg-results').close();
+    fitBoard(track);
+    renderer.setTrack(track);
+    const laps = settings.laps === 1 ? '1 lap' : settings.laps + ' laps';
+    $('race-meta').textContent = `${track.name} · ${laps}`;
+    log(`Lights out on <b>${esc(track.name)}</b>! ${laps}, par ${solver.par} moves a lap.`);
+    beginTurn();
+  }
+
+  function showSetup() {
+    clearTimeout(timer);
+    game = null;
+    view.game = null;
+    $('race').hidden = true;
+    $('setup').hidden = false;
+    if ($('dlg-results').open) $('dlg-results').close();
+    updateTrackSelection();
+  }
+
+  /** True when every remaining car is computer driven and a human was racing. */
+  function fastForward() {
+    return game.hadHumans && !game.players.some((p) => p.type === 'human' && game.isActive(p));
+  }
+
+  function beginTurn() {
+    view.hint = null;
+    view.hover = null;
+    view.options = null;
+    if (game.over) {
+      busy = true;
+      updateSide();
+      render();
+      showResults();
+      return;
+    }
+    const p = game.player;
+    if (p.type === 'human') {
+      view.options = game.options(p);
+      busy = false;
+    } else {
+      busy = true;
+      timer = setTimeout(() => {
+        const o = game.chooseAI(p);
+        doMove(o.ax, o.ay);
+      }, fastForward() ? 40 : 320);
+    }
+    updateSide();
+    render();
+  }
+
+  function doMove(ax, ay) {
+    const p = game.player;
+    let ev;
+    try { ev = game.move(ax, ay); }
+    catch (e) { return; }
+    busy = true;
+    view.options = null;
+    view.hover = null;
+    view.hint = null;
+    describe(ev);
+    const len = Math.hypot(ev.to.x - ev.from.x, ev.to.y - ev.from.y) + (ev.impact ? 2 : 0);
+    const dur = fastForward() ? 90 : Math.min(520, 200 + len * 30);
+    animate(p, ev, dur, () => {
+      const skipped = game.advance();
+      for (const s of skipped) log(`${who(s)} is stuck in the gravel and misses a turn.`);
+      beginTurn();
+    });
+  }
+
+  function animate(p, ev, dur, done) {
+    const start = performance.now();
+    view.anim = { player: p, from: ev.from, impact: ev.impact, to: ev.to, f: 0 };
+    updateSide();
+    function frame(now) {
+      if (!game || view.game !== game || !view.anim) return;
+      const f = Math.min(1, (now - start) / dur);
+      view.anim.f = 1 - (1 - f) * (1 - f);
+      render();
+      if (f < 1) requestAnimationFrame(frame);
+      else { view.anim = null; render(); done(); }
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function render() { renderer.draw(view); }
+
+  /** On narrow screens the board takes the track's own aspect ratio. */
+  function fitBoard(track) {
+    const wrap = document.querySelector('.board-wrap');
+    if (window.matchMedia('(max-width: 980px)').matches) {
+      const inner = wrap.clientWidth - 24;
+      wrap.style.height = Math.round((inner * track.H) / track.W + 24) + 'px';
+    } else {
+      wrap.style.height = '';
+    }
+  }
+
+  // -------------------------------------------------------------- log text
+
+  function who(p) { return `<b style="color:${p.color}">${esc(p.name)}</b>`; }
+
+  function log(html) {
+    const li = document.createElement('li');
+    li.innerHTML = html;
+    $('log').prepend(li);
+  }
+
+  function describe(ev) {
+    const p = ev.player;
+    if (ev.finished) {
+      log(`${who(p)} takes the chequered flag after ${p.finishTime.toFixed(1)} moves!`);
+    } else {
+      for (const l of ev.laps) log(`${who(p)} completes lap ${l} of ${game.laps}.`);
+    }
+    if (ev.crash && !ev.finished) {
+      const speed = Math.hypot(ev.ghost.x - ev.from.x, ev.ghost.y - ev.from.y).toFixed(1);
+      if (ev.dnf) log(`${who(p)} hits the wall at speed ${speed} and is out of the race.`);
+      else log(`${who(p)} crashes at speed ${speed} and misses ${ev.skip === 1 ? 'a turn' : ev.skip + ' turns'}.`);
+    }
+  }
+
+  // ---------------------------------------------------------- side panel
+
+  function statusLine(p) {
+    if (p.finished) return `<span class="good">Finished in ${p.finishTime.toFixed(1)}</span> · ${p.crashes} crash${p.crashes === 1 ? '' : 'es'}`;
+    if (p.dnf) return '<span class="bad">Out of the race</span>';
+    const speed = Math.hypot(p.vx, p.vy).toFixed(1);
+    const parts = [`Lap ${Math.min(p.lap + 1, game.laps)}/${game.laps}`, `speed ${speed}`, `${p.turns} moves`];
+    if (p.skip) parts.push(`<span class="bad">misses ${p.skip} turn${p.skip > 1 ? 's' : ''}</span>`);
+    return parts.join(' · ');
+  }
+
+  function updateSide() {
+    if (!game) return;
+    const banner = $('turn-banner');
+    const p = game.player;
+    if (game.over) {
+      const winner = game.standings()[0];
+      banner.style.borderLeftColor = winner.finished ? winner.color : 'var(--ink)';
+      banner.innerHTML = winner.finished
+        ? `<div class="who">${esc(winner.name)} wins!</div><div class="what">Race over.</div>`
+        : '<div class="who">Race over</div><div class="what">Nobody made it to the finish.</div>';
+    } else {
+      banner.style.borderLeftColor = p.color;
+      const lap = `Lap ${Math.min(p.lap + 1, game.laps)} of ${game.laps}`;
+      const speed = `speed (${p.vx}, ${p.vy})`;
+      if (view.anim) {
+        banner.innerHTML = `<div class="who" style="color:${p.color}">${esc(p.name)}</div><div class="what">${lap} · ${speed}</div>`;
+      } else if (p.type === 'human') {
+        banner.innerHTML = `<div class="who" style="color:${p.color}">${esc(p.name)}, your move</div><div class="what">${lap} · ${speed}</div>`;
+      } else {
+        banner.innerHTML = `<div class="who" style="color:${p.color}">${esc(p.name)}</div><div class="what">${TYPE_SHORT[p.type]} is thinking… · ${lap}</div>`;
+      }
+    }
+
+    $('standings').innerHTML = game.standings().map((q, i) => `
+      <li class="${q === p && !game.over ? 'current' : ''}">
+        <span class="pos">${q.dnf ? '–' : i + 1}</span>
+        <span class="dot" style="background:${q.color}"></span>
+        <span><div class="nm">${esc(q.name)}<small>${TYPE_SHORT[q.type]}</small></div>
+        <div class="st">${statusLine(q)}</div></span>
+      </li>`).join('');
+
+    updatePad();
+    const human = !game.over && p.type === 'human' && !busy;
+    $('btn-hint').disabled = !human || view.assist === 0;
+    canvas.classList.toggle('pick', human);
+  }
+
+  function renderPad() {
+    const pad = $('pad');
+    pad.innerHTML = '';
+    for (let ay = -1; ay <= 1; ay++) {
+      for (let ax = -1; ax <= 1; ax++) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = ARROWS[ax + ',' + ay];
+        b.dataset.ax = ax;
+        b.dataset.ay = ay;
+        b.setAttribute('aria-label', ax === 0 && ay === 0 ? 'Keep speed' : 'Steer ' + ARROWS[ax + ',' + ay]);
+        b.addEventListener('click', () => pick(ax, ay));
+        b.addEventListener('mouseenter', () => { if (view.options) { view.hover = findOption(ax, ay); render(); } });
+        b.addEventListener('mouseleave', () => { view.hover = null; render(); });
+        pad.appendChild(b);
+      }
+    }
+  }
+
+  function findOption(ax, ay) {
+    return view.options ? view.options.find((o) => o.ax === ax && o.ay === ay) : null;
+  }
+
+  function updatePad() {
+    for (const b of $('pad').children) {
+      const o = findOption(Number(b.dataset.ax), Number(b.dataset.ay));
+      b.disabled = !o || busy || o.occupied;
+      b.classList.toggle('crash', !!o && o.crash && view.assist >= 1);
+      b.classList.toggle('doomed', !!o && o.doomed && view.assist >= 2);
+      b.classList.toggle('hint', !!o && !!view.hint && view.hint.ax === o.ax && view.hint.ay === o.ay);
+    }
+  }
+
+  function pick(ax, ay) {
+    if (!game || busy || game.over || game.player.type !== 'human') return;
+    const o = findOption(ax, ay);
+    if (!o || o.occupied) return;
+    doMove(ax, ay);
+  }
+
+  // ------------------------------------------------------------ results
+
+  function showResults() {
+    const st = game.standings();
+    const track = game.track;
+    $('results-title').textContent = st[0].finished ? `${st[0].name} wins!` : 'Race over';
+    $('results-sub').textContent = `${track.name} · ${game.laps} lap${game.laps > 1 ? 's' : ''} · par ${game.solver.par * game.laps} moves`;
+    $('results-body').innerHTML = st.map((p, i) => `
+      <tr><td>${p.finished ? i + 1 : '–'}</td>
+      <td><span class="dot" style="background:${p.color}"></span>${esc(p.name)} <small style="color:var(--muted)">${TYPE_SHORT[p.type]}</small></td>
+      <td>${p.finished ? p.finishTime.toFixed(1) + ' moves' : 'DNF'}</td>
+      <td>${p.crashes}</td></tr>`).join('');
+
+    // Track records (human drivers only).
+    const key = track.id + ':' + game.laps;
+    const best = st.filter((p) => p.finished && p.type === 'human')[0];
+    let note = '';
+    if (best) {
+      const old = records[key];
+      if (!old || best.finishTime < old.time - 1e-9) {
+        records[key] = { time: best.finishTime, name: best.name };
+        store.set('records', records);
+        note = old
+          ? `New track record for ${best.name}! (old: ${old.time.toFixed(1)} by ${old.name})`
+          : `${best.name} sets the first record on this track: ${best.finishTime.toFixed(1)}.`;
+      } else {
+        note = `Track record: ${old.time.toFixed(1)} by ${old.name}.`;
+      }
+    }
+    $('results-note').textContent = note;
+    setTimeout(() => { if (game && game.over && !$('dlg-results').open) $('dlg-results').showModal(); }, 500);
+  }
+
+  // ------------------------------------------------------------- events
+
+  function optionAt(e) {
+    const rect = canvas.getBoundingClientRect();
+    const g = renderer.toGrid(e.clientX - rect.left, e.clientY - rect.top);
+    let best = null, bd = 0.5;
+    for (const o of view.options || []) {
+      const d = Math.hypot(o.x - g.x, o.y - g.y);
+      if (d < bd) { bd = d; best = o; }
+    }
+    return best;
+  }
+
+  canvas.addEventListener('mousemove', (e) => {
+    if (!view.options || busy) return;
+    const o = optionAt(e);
+    if (o !== view.hover) { view.hover = o && !o.occupied ? o : null; render(); }
+  });
+  canvas.addEventListener('mouseleave', () => { if (view.hover) { view.hover = null; render(); } });
+  canvas.addEventListener('click', (e) => {
+    if (!view.options || busy) return;
+    const o = optionAt(e);
+    if (o) pick(o.ax, o.ay);
+  });
+
+  function showHint() {
+    if (!game || busy || game.over || game.player.type !== 'human' || view.assist === 0) return;
+    view.hint = game.bestOption();
+    updatePad();
+    render();
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (document.querySelector('dialog[open]')) return;
+    if (e.target.closest('input, select, textarea')) return;
+    if ($('race').hidden) return;
+    if (e.code === 'KeyH') { showHint(); e.preventDefault(); return; }
+    const k = KEYS[e.code];
+    if (k) { pick(k[0], k[1]); e.preventDefault(); }
+  });
+
+  $('btn-start').addEventListener('click', startRace);
+  $('btn-hint').addEventListener('click', showHint);
+  $('btn-restart').addEventListener('click', newGame);
+  $('btn-new').addEventListener('click', showSetup);
+  $('btn-results-again').addEventListener('click', () => { $('dlg-results').close(); newGame(); });
+  $('btn-results-new').addEventListener('click', showSetup);
+  $('btn-results-view').addEventListener('click', () => $('dlg-results').close());
+  $('btn-rules').addEventListener('click', () => $('dlg-rules').showModal());
+  $('btn-rules-close').addEventListener('click', () => $('dlg-rules').close());
+  for (const d of document.querySelectorAll('dialog')) {
+    d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+  }
+
+  let resizeQueued = false;
+  window.addEventListener('resize', () => {
+    if (resizeQueued || !game) return;
+    resizeQueued = true;
+    requestAnimationFrame(() => { resizeQueued = false; fitBoard(game.track); renderer.resize(); render(); });
+  });
+
+  // --------------------------------------------------------------- init
+
+  renderTrackList();
+  renderPlayers();
+  renderRules();
+  renderPad();
+  if (!store.get('seenRules', false)) {
+    store.set('seenRules', true);
+    $('dlg-rules').showModal();
+  }
+})();

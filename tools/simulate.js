@@ -1,0 +1,45 @@
+#!/usr/bin/env node
+/*
+ * Races computer drivers against each other on every track, to check that
+ * races always end and that the difficulty levels behave sensibly.
+ *
+ * Usage: node tools/simulate.js [races per track] [laps]
+ */
+'use strict';
+const E = require('../js/engine.js');
+const { Game } = require('../js/game.js');
+const { TRACKS } = require('../js/tracks.js');
+
+const races = Number(process.argv[2] || 5);
+const laps = Number(process.argv[3] || 1);
+const levels = ['hard', 'medium', 'easy', 'easy'];
+
+for (const def of TRACKS) {
+  const track = E.buildTrack(def);
+  const solver = E.solve(track);
+  const sum = {}, crashes = {}, wins = {};
+  for (const l of levels) { sum[l] = 0; crashes[l] = 0; wins[l] = 0; }
+  for (let r = 0; r < races; r++) {
+    const g = new Game(track, solver, {
+      laps, crashRule: 'soft',
+      players: levels.map((type, i) => ({ name: type + i, color: '#000', type })),
+    });
+    let steps = 0;
+    while (!g.over) {
+      if (++steps > 5000) throw new Error(def.id + ': race did not finish');
+      const o = g.chooseAI();
+      g.move(o.ax, o.ay);
+      g.advance();
+    }
+    const st = g.standings();
+    wins[st[0].type]++;
+    for (const p of g.players) { sum[p.type] += p.finishTime; crashes[p.type] += p.crashes; }
+  }
+  const avg = (l) => (sum[l] / races / (l === 'easy' ? 2 : 1)).toFixed(1);
+  const cr = (l) => (crashes[l] / races / (l === 'easy' ? 2 : 1)).toFixed(1);
+  console.log(
+    `${def.id.padEnd(11)} par ${String(solver.par).padStart(3)}/lap | ` +
+    levels.filter((l, i) => levels.indexOf(l) === i)
+      .map((l) => `${l} ${avg(l)} (${cr(l)} crashes, ${wins[l]} wins)`).join(' | ')
+  );
+}

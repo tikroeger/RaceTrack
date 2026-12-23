@@ -1,0 +1,423 @@
+/*
+ * Canvas drawing: graph paper, the track, trails, cars and move choices.
+ */
+(function (root) {
+  'use strict';
+
+  const COLORS = {
+    paper: '#fbf8f0',
+    grid: 'rgba(84, 132, 186, 0.22)',
+    gridOff: 'rgba(84, 132, 186, 0.10)',
+    grass: '#e6e9d8',
+    hatch: 'rgba(120, 135, 95, 0.18)',
+    ink: '#2b2a33',
+    crash: '#d62828',
+    doomed: '#e09f00',
+  };
+
+  /** Draw each centre-line segment as a round-capped stroke (the track's exact shape). */
+  function strokeTrack(ctx, t, extra) {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    let i = 0;
+    while (i < t.n) {
+      const r = t.cr[i];
+      ctx.beginPath();
+      ctx.moveTo(t.cx[i], t.cy[i]);
+      let j = i;
+      while (j < t.n && Math.abs(t.cr[j] - r) < 0.01) {
+        const k = (j + 1) % t.n;
+        ctx.lineTo(t.cx[k], t.cy[k]);
+        j++;
+      }
+      ctx.lineWidth = 2 * r + extra;
+      ctx.stroke();
+      i = j;
+    }
+  }
+
+  function layer(w, h) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    return c;
+  }
+
+  /**
+   * Draw the static board (paper, grid, track, start line) into a canvas of
+   * pixel size w x h, using `scale` pixels per grid unit and an offset.
+   */
+  function drawBoard(canvas, t, scale, ox, oy, opts = {}) {
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width, h = canvas.height;
+    const px = 1 / scale; // one pixel in grid units
+    const setT = (c) => c.setTransform(scale, 0, 0, scale, ox, oy);
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = COLORS.paper;
+    ctx.fillRect(0, 0, w, h);
+    setT(ctx);
+
+    // Grass: everything that is not track, with a light hatching.
+    const grass = layer(w, h);
+    const g = grass.getContext('2d');
+    g.fillStyle = COLORS.grass;
+    g.fillRect(0, 0, w, h);
+    if (!opts.thumb) {
+      g.strokeStyle = COLORS.hatch;
+      g.lineWidth = 1;
+      const step = Math.max(6, scale * 0.7);
+      g.beginPath();
+      for (let d = -h; d < w; d += step) { g.moveTo(d, h); g.lineTo(d + h, 0); }
+      g.stroke();
+    }
+    setT(g);
+    g.globalCompositeOperation = 'destination-out';
+    g.strokeStyle = '#000';
+    strokeTrack(g, t, 0);
+
+    // Grid lines: graph paper on the track, fainter on the grass.
+    if (!opts.thumb) {
+      ctx.lineWidth = px;
+      ctx.strokeStyle = COLORS.grid;
+      ctx.beginPath();
+      for (let x = 0; x <= t.W; x++) { ctx.moveTo(x, -1); ctx.lineTo(x, t.H + 1); }
+      for (let y = 0; y <= t.H; y++) { ctx.moveTo(-1, y); ctx.lineTo(t.W + 1, y); }
+      ctx.stroke();
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = opts.thumb ? 1 : 0.88;
+    ctx.drawImage(grass, 0, 0);
+    ctx.globalAlpha = 1;
+
+    // Kerb line: a ring just outside the track.
+    const border = layer(w, h);
+    const b = border.getContext('2d');
+    setT(b);
+    b.strokeStyle = COLORS.ink;
+    strokeTrack(b, t, (opts.thumb ? 2.5 : 3.2) * px * 2);
+    b.globalCompositeOperation = 'destination-out';
+    strokeTrack(b, t, 0);
+    ctx.drawImage(border, 0, 0);
+
+    // Chequered start/finish line.
+    setT(ctx);
+    const f = t.cps[0];
+    const half = t.cr[0];
+    const sq = 0.5;
+    const cells = Math.round((2 * half) / sq);
+    const size = (2 * half) / cells;
+    ctx.save();
+    ctx.translate(f.cx, f.cy);
+    ctx.transform(f.tx, f.ty, f.nx, f.ny, 0, 0);
+    for (let row = 0; row < 2; row++) {
+      for (let i = 0; i < cells; i++) {
+        ctx.fillStyle = (i + row) % 2 ? '#ffffff' : COLORS.ink;
+        ctx.fillRect(-size + row * size, -half + i * size, size, size);
+      }
+    }
+    ctx.restore();
+
+    // Direction chevrons just after the line.
+    if (!opts.thumb) {
+      ctx.strokeStyle = 'rgba(43, 42, 51, 0.35)';
+      ctx.lineWidth = 2 * px;
+      for (const off of [-half * 0.55, half * 0.55]) {
+        const bx = f.cx + f.tx * 4.5 + f.nx * off, by = f.cy + f.ty * 4.5 + f.ny * off;
+        ctx.beginPath();
+        ctx.moveTo(bx - f.tx * 0.5 + f.nx * 0.45, by - f.ty * 0.5 + f.ny * 0.45);
+        ctx.lineTo(bx + f.tx * 0.2, by + f.ty * 0.2);
+        ctx.lineTo(bx - f.tx * 0.5 - f.nx * 0.45, by - f.ty * 0.5 - f.ny * 0.45);
+        ctx.stroke();
+      }
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  /** Small preview of a track for the track picker. */
+  function drawThumb(canvas, t) {
+    const dpr = window.devicePixelRatio || 1;
+    const cw = canvas.clientWidth || 220, ch = canvas.clientHeight || 140;
+    canvas.width = Math.round(cw * dpr);
+    canvas.height = Math.round(ch * dpr);
+    const scale = Math.min(canvas.width / t.W, canvas.height / t.H);
+    const ox = (canvas.width - t.W * scale) / 2, oy = (canvas.height - t.H * scale) / 2;
+    drawBoard(canvas, t, scale, ox, oy, { thumb: true });
+  }
+
+  function drawCar(ctx, x, y, hx, hy, color, px, active) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.transform(hx, hy, -hy, hx, 0, 0);
+    if (active) {
+      ctx.beginPath();
+      ctx.arc(0, 0, 0.78, 0, Math.PI * 2);
+      ctx.fillStyle = color + '2e';
+      ctx.fill();
+    }
+    const L = 0.62, Wd = 0.34;
+    ctx.fillStyle = COLORS.ink;
+    for (const sx of [-0.36, 0.3]) for (const sy of [-1, 1]) {
+      ctx.fillRect(sx - 0.1, sy * Wd - 0.07, 0.2, 0.14);
+    }
+    ctx.beginPath();
+    roundRect(ctx, -L / 1.6, -Wd, L * 1.6, Wd * 2, 0.16);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.lineWidth = 1.5 * px;
+    ctx.strokeStyle = COLORS.ink;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.beginPath();
+    roundRect(ctx, 0.05, -Wd * 0.62, 0.17, Wd * 1.24, 0.05);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function drawCross(ctx, x, y, s) {
+    ctx.beginPath();
+    ctx.moveTo(x - s, y - s); ctx.lineTo(x + s, y + s);
+    ctx.moveTo(x + s, y - s); ctx.lineTo(x - s, y + s);
+    ctx.stroke();
+  }
+
+  function drawBurst(ctx, x, y, s, px) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.beginPath();
+    for (let i = 0; i < 16; i++) {
+      const r = i % 2 ? s * 0.45 : s;
+      const a = (i / 16) * Math.PI * 2;
+      ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#ffd23f';
+    ctx.fill();
+    ctx.strokeStyle = COLORS.crash;
+    ctx.lineWidth = 1.5 * px;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  class Renderer {
+    constructor(canvas) {
+      this.canvas = canvas;
+      this.ctx = canvas.getContext('2d');
+      this.track = null;
+      this.board = null;
+    }
+
+    setTrack(track) {
+      this.track = track;
+      this.resize();
+    }
+
+    resize() {
+      const t = this.track;
+      if (!t) return;
+      const parent = this.canvas.parentElement;
+      const dpr = window.devicePixelRatio || 1;
+      const cw = parent.clientWidth, ch = parent.clientHeight;
+      const cell = Math.max(4, Math.min(cw / t.W, ch / t.H));
+      const w = Math.floor(t.W * cell), h = Math.floor(t.H * cell);
+      this.canvas.style.width = w + 'px';
+      this.canvas.style.height = h + 'px';
+      this.canvas.width = Math.round(w * dpr);
+      this.canvas.height = Math.round(h * dpr);
+      this.dpr = dpr;
+      this.cell = cell;
+      this.scale = cell * dpr;
+      this.board = layer(this.canvas.width, this.canvas.height);
+      drawBoard(this.board, t, this.scale, 0, 0);
+    }
+
+    /** Grid point under a mouse position (CSS pixels relative to the canvas). */
+    toGrid(mx, my) {
+      return { x: mx / this.cell, y: my / this.cell };
+    }
+
+    /**
+     * view: { game, options, hover, hint, assist, anim: {player, from, impact, to, f} }
+     */
+    draw(view) {
+      const ctx = this.ctx, t = this.track;
+      if (!t || !this.board) return;
+      const px = 1 / this.scale;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(this.board, 0, 0);
+      ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
+      const game = view.game;
+      if (!game) return;
+      const anim = view.anim;
+
+      // Trails
+      for (const p of game.players) {
+        const trail = anim && anim.player === p ? p.trail.slice(0, -1) : p.trail;
+        this.drawTrail(p, trail, px);
+      }
+
+      // Move choices for the current human player
+      const cur = game.player;
+      if (view.options && !anim && !game.over) this.drawOptions(cur, view, px);
+
+      // Cars
+      for (const p of game.players) {
+        let x = p.x, y = p.y, hx = p.hx, hy = p.hy;
+        if (anim && anim.player === p) {
+          const pos = this.animPos(anim, p, px);
+          x = pos.x; y = pos.y;
+        }
+        if (p.dnf) {
+          ctx.globalAlpha = 0.45;
+          drawCar(ctx, x, y, hx, hy, '#8b8b8b', px, false);
+          ctx.globalAlpha = 1;
+          continue;
+        }
+        if (p.finished && !(anim && anim.player === p)) ctx.globalAlpha = 0.55;
+        drawCar(ctx, x, y, hx, hy, p.color, px, p === cur && !game.over && !p.finished);
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    drawTrail(p, trail, px) {
+      const ctx = this.ctx;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (let i = 1; i < trail.length; i++) {
+        const a = trail[i - 1], b = trail[i];
+        ctx.strokeStyle = p.color;
+        ctx.globalAlpha = 0.85;
+        ctx.lineWidth = 2 * px;
+        ctx.setLineDash([]);
+        if (b.impact) {
+          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.impact.x, b.impact.y); ctx.stroke();
+          ctx.setLineDash([3 * px, 3 * px]);
+          ctx.beginPath(); ctx.moveTo(b.impact.x, b.impact.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.globalAlpha = 1;
+          drawBurst(ctx, b.impact.x, b.impact.y, 0.42, px);
+        } else {
+          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+        }
+      }
+      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = p.color;
+      for (const q of trail) {
+        ctx.beginPath();
+        ctx.arc(q.x, q.y, 2.6 * px, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    animPos(anim, p, px) {
+      const ctx = this.ctx;
+      const f = anim.f;
+      const a = anim.from, mid = anim.impact, b = anim.to;
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = 2 * px;
+      ctx.globalAlpha = 0.85;
+      let pos;
+      if (!mid) {
+        pos = { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(pos.x, pos.y); ctx.stroke();
+      } else if (f < 0.7) {
+        const g = f / 0.7;
+        pos = { x: a.x + (mid.x - a.x) * g, y: a.y + (mid.y - a.y) * g };
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(pos.x, pos.y); ctx.stroke();
+      } else {
+        const g = (f - 0.7) / 0.3;
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(mid.x, mid.y); ctx.stroke();
+        pos = { x: mid.x + (b.x - mid.x) * g, y: mid.y + (b.y - mid.y) * g };
+        ctx.globalAlpha = 1;
+        drawBurst(ctx, mid.x, mid.y, 0.3 + 0.25 * g, px);
+      }
+      ctx.globalAlpha = 1;
+      return pos;
+    }
+
+    drawOptions(p, view, px) {
+      const ctx = this.ctx;
+      const gx = p.x + p.vx, gy = p.y + p.vy;
+      // momentum line: where the car goes if it does not change its speed
+      if (p.vx || p.vy) {
+        ctx.strokeStyle = p.color;
+        ctx.globalAlpha = 0.45;
+        ctx.lineWidth = 1.5 * px;
+        ctx.setLineDash([4 * px, 4 * px]);
+        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(gx, gy); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+      }
+      // the 3x3 box of reachable squares
+      ctx.strokeStyle = p.color;
+      ctx.globalAlpha = 0.25;
+      ctx.lineWidth = 1 * px;
+      ctx.strokeRect(gx - 1.5, gy - 1.5, 3, 3);
+      ctx.globalAlpha = 1;
+
+      const hover = view.hover;
+      if (hover) {
+        const o = hover;
+        ctx.lineWidth = 2.5 * px;
+        ctx.strokeStyle = o.crash && view.assist >= 1 ? COLORS.crash : p.color;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        const end = o.crash && view.assist >= 1 ? o.impact : o;
+        ctx.lineTo(end.x, end.y);
+        ctx.stroke();
+        if (o.crash && view.assist >= 1) drawBurst(ctx, o.impact.x, o.impact.y, 0.35, px);
+      }
+
+      for (const o of view.options) {
+        const isHover = hover && hover.ax === o.ax && hover.ay === o.ay;
+        const r = isHover ? 0.34 : 0.26;
+        if (o.occupied) {
+          ctx.strokeStyle = 'rgba(43,42,51,0.35)';
+          ctx.lineWidth = 1.5 * px;
+          drawCross(ctx, o.x, o.y, 0.14);
+          continue;
+        }
+        if (o.crash && view.assist >= 1) {
+          ctx.beginPath();
+          ctx.arc(o.x, o.y, r, 0, Math.PI * 2);
+          ctx.fillStyle = COLORS.crash;
+          ctx.fill();
+          ctx.strokeStyle = '#fff';
+          ctx.lineWidth = 1.8 * px;
+          drawCross(ctx, o.x, o.y, r * 0.45);
+          continue;
+        }
+        ctx.beginPath();
+        ctx.arc(o.x, o.y, r, 0, Math.PI * 2);
+        const doomed = o.doomed && view.assist >= 2;
+        ctx.fillStyle = doomed ? '#ffe6a3' : isHover ? p.color : '#ffffff';
+        ctx.fill();
+        ctx.lineWidth = 2 * px;
+        ctx.strokeStyle = doomed ? COLORS.doomed : p.color;
+        ctx.stroke();
+      }
+
+      if (view.hint) {
+        const h = view.hint;
+        ctx.strokeStyle = '#0a9396';
+        ctx.lineWidth = 2.5 * px;
+        ctx.setLineDash([3 * px, 3 * px]);
+        ctx.beginPath();
+        ctx.arc(h.x, h.y, 0.48, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+  }
+
+  root.RTRender = { Renderer, drawThumb, COLORS };
+})(window);

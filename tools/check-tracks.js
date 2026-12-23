@@ -1,0 +1,79 @@
+#!/usr/bin/env node
+/*
+ * Validates every track in js/tracks.js:
+ *   - the turtle path closes (position, heading, width)
+ *   - separate parts of the track never touch (no shortcuts across the grass)
+ *   - there are four start positions
+ *   - the solver finds a way round, and how many moves a perfect lap takes
+ *
+ * Usage: node tools/check-tracks.js [--svg <dir>]
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const E = require('../js/engine.js');
+const { TRACKS, DIFFICULTY } = require('../js/tracks.js');
+
+const svgDir = process.argv.includes('--svg') ? process.argv[process.argv.indexOf('--svg') + 1] : null;
+let failed = false;
+
+function minGap(t) {
+  let worst = Infinity, where = null;
+  for (let i = 0; i < t.n; i += 2) {
+    for (let j = i + 2; j < t.n; j += 2) {
+      let arc = Math.abs(t.cs[i] - t.cs[j]);
+      arc = Math.min(arc, t.length - arc);
+      if (arc <= 3 * (t.cr[i] + t.cr[j]) + 4) continue;
+      const gap = Math.hypot(t.cx[i] - t.cx[j], t.cy[i] - t.cy[j]) - t.cr[i] - t.cr[j];
+      if (gap < worst) { worst = gap; where = [t.cx[i], t.cy[i], t.cx[j], t.cy[j]]; }
+    }
+  }
+  return { gap: worst, where };
+}
+
+function svg(t, sol) {
+  const S = 10;
+  const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${t.W * S}" height="${t.H * S}" viewBox="0 0 ${t.W * S} ${t.H * S}">`];
+  out.push(`<rect width="100%" height="100%" fill="#dfe8d3"/>`);
+  for (let i = 0; i < t.n; i++) {
+    const j = (i + 1) % t.n;
+    out.push(`<line x1="${t.cx[i] * S}" y1="${t.cy[i] * S}" x2="${t.cx[j] * S}" y2="${t.cy[j] * S}" stroke="#fff" stroke-width="${t.cr[i] * 2 * S}" stroke-linecap="round"/>`);
+  }
+  for (let i = 0; i < t.px.length; i++) out.push(`<circle cx="${t.px[i] * S}" cy="${t.py[i] * S}" r="1" fill="#88a"/>`);
+  t.cps.forEach((c, k) => {
+    out.push(`<line x1="${(c.cx - c.nx * c.h) * S}" y1="${(c.cy - c.ny * c.h) * S}" x2="${(c.cx + c.nx * c.h) * S}" y2="${(c.cy + c.ny * c.h) * S}" stroke="${k ? '#c80' : '#000'}" stroke-width="2"/>`);
+  });
+  for (const g of t.startGrid) out.push(`<circle cx="${g.x * S}" cy="${g.y * S}" r="4" fill="#e33"/>`);
+  out.push(`<text x="10" y="20" font-size="16" font-family="sans-serif">${t.name} — par ${sol.par}</text>`);
+  out.push('</svg>');
+  return out.join('\n');
+}
+
+for (const def of TRACKS) {
+  const t0 = Date.now();
+  const t = E.buildTrack(def);
+  const t1 = Date.now();
+  const sol = E.solve(t);
+  const t2 = Date.now();
+  const g = minGap(t);
+  const problems = [];
+  if (t.closureError > 6) problems.push(`path does not close (off by ${t.closureError.toFixed(2)})`);
+  if (t.turnError > 0.5) problems.push(`heading does not close (off by ${t.turnError.toFixed(1)}°)`);
+  if (t.widthError > 0.01) problems.push(`width does not return to ${def.width}`);
+  if (g.gap < 1) problems.push(`track sections too close (gap ${g.gap.toFixed(2)} near ${g.where.map((v) => v.toFixed(1)).join(',')})`);
+  if (t.startGrid.length < 4) problems.push(`only ${t.startGrid.length} start positions`);
+  if (sol.par === E.INF) problems.push('no way round the track');
+  if (problems.length) failed = true;
+  console.log(
+    `${problems.length ? 'FAIL' : 'ok  '} ${def.id.padEnd(11)} ${DIFFICULTY[def.difficulty].padEnd(7)} ` +
+    `${t.W}x${t.H} len ${t.length.toFixed(0).padStart(3)} pts ${String(t.px.length).padStart(5)} ` +
+    `par ${String(sol.par).padStart(3)} gap ${g.gap === Infinity ? '-' : g.gap.toFixed(1)} ` +
+    `closure ${t.closureError.toFixed(2)} build ${t1 - t0}ms solve ${t2 - t1}ms`
+  );
+  for (const p of problems) console.log('     - ' + p);
+  if (svgDir) {
+    fs.mkdirSync(svgDir, { recursive: true });
+    fs.writeFileSync(path.join(svgDir, def.id + '.svg'), svg(t, sol));
+  }
+}
+process.exit(failed ? 1 : 0);
