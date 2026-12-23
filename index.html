@@ -54,6 +54,10 @@
               <option value="2" data-i18n="aids.2">Also mark moves you can't recover from</option>
             </select>
           </label>
+          <div class="field" id="rotate-field" hidden>
+            <label class="check"><input type="checkbox" id="opt-rotate">
+              <span data-i18n="opt.rotate"><b>Take turns moving first</b><small>With two cars, whoever moves first gets the free line. Swapping every round evens that out, so each car sometimes moves twice in a row.</small></span></label>
+          </div>
           <div class="field">
             <span class="field-label" data-i18n="setup.extras">Extras</span>
             <div class="extras">
@@ -154,7 +158,7 @@
         The fewest moves wins. If two cars finish in the same round, the one that crossed the line earlier in its move wins,
         so times like <i>31.4</i> mean the line was crossed 40% of the way into move 32.</li>
       <li data-i18n="rules.fair"><b>Fair start.</b> Grid positions are drawn by lot, and who moves first rotates every round,
-        since moving first lets you take the free line.</li>
+        since moving first lets you take the free line. (With two cars you can switch that off in the race rules: then you simply take turns.)</li>
     </ol>
     <p class="extras-intro" data-i18n="rules.extras">Extras: each can be switched on or off in the race rules.</p>
     <details class="rules-extra">

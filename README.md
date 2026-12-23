@@ -28,7 +28,10 @@ track drawn on squared paper, where all that matters is momentum.
    the line was crossed 40% of the way into move 32.
 6. Grid positions are drawn by lot, and who moves first rotates every round. (Moving
    first is worth a lot: you take the free line. Bot races showed the first mover
-   winning more than twice as often as the last.)
+   winning more than twice as often as the last.) With two cars this means each
+   car sometimes moves twice in a row, so there it is an option (on by default);
+   switched off, the cars simply take turns and player 1 always moves first
+   (57% wins for the first mover between equal bots, against 51% rotating).
 
 ## Track features (optional)
 

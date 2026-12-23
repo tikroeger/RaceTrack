@@ -58,6 +58,7 @@
     bumping: false,
     items: false,
     hazards: true,
+    rotateTwo: true,
     panelFolded: false,
     players: [
       { name: 'Player 1', type: 'human' },
@@ -74,7 +75,7 @@
     s.laps = [1, 2, 3].includes(Number(s.laps)) ? Number(s.laps) : defaults.laps;
     if (!Object.prototype.hasOwnProperty.call(CRASH_RULES, s.crashRule)) s.crashRule = defaults.crashRule;
     s.assist = [0, 1, 2].includes(Number(s.assist)) ? Number(s.assist) : defaults.assist;
-    for (const k of ['features', 'slipstream', 'bumping', 'items', 'hazards', 'panelFolded']) s[k] = typeof s[k] === 'boolean' ? s[k] : defaults[k];
+    for (const k of ['features', 'slipstream', 'bumping', 'items', 'hazards', 'rotateTwo', 'panelFolded']) s[k] = typeof s[k] === 'boolean' ? s[k] : defaults[k];
     const players = Array.isArray(s.players) && s.players.length === 4 ? s.players : defaults.players;
     s.players = players.map((p, i) => ({
       name: p && p.name != null ? String(p.name).slice(0, 16) : defaults.players[i].name,
@@ -172,6 +173,8 @@
     const def = TRACKS.find((t) => t.id === settings.trackId) || TRACKS[0];
     const n = settings.players.filter((p) => p.type !== 'off').length;
     $('start-summary').textContent = `${t(def.name)} · ${lapsText(settings.laps)} · ${plural(n, '1 driver', '{n} drivers')}`;
+    // who moves first only needs a choice with two cars: with three or four, rotating never gives anyone two moves in a row
+    $('rotate-field').hidden = n !== 2;
   }
 
   function updateTrackSelection() {
@@ -228,6 +231,7 @@
     $('opt-bumping').checked = settings.bumping;
     $('opt-items').checked = settings.items;
     $('opt-hazards').checked = settings.hazards;
+    $('opt-rotate').checked = settings.rotateTwo;
   }
 
   function saveSettings() { store.set('settings', settings); }
@@ -253,6 +257,7 @@
     $('track-list').classList.toggle('calm', !settings.hazards);
     updateTrackSelection();
   });
+  $('opt-rotate').addEventListener('change', (e) => { settings.rotateTwo = e.target.checked; saveSettings(); });
   for (const k of ['slipstream', 'bumping', 'items']) {
     $('opt-' + k).addEventListener('change', (e) => { settings[k] = e.target.checked; saveSettings(); });
   }
@@ -300,6 +305,7 @@
       laps: settings.laps, crashRule: settings.crashRule, players: entrants,
       slipstream: settings.slipstream, bumping: settings.bumping, items: settings.items,
       hazards: settings.hazards,
+      order: entrants.length === 2 && !settings.rotateTwo ? 'fixed' : 'rotate',
     });
     $('item-slot').hidden = !settings.items;
     game.hadHumans = entrants.some((p) => p.type === 'human');
