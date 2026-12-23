@@ -177,7 +177,7 @@ main { flex: 1 0 auto; display: flex; flex-direction: column; }
   color: #2e5c96;
   border: 1px solid #cfdcef;
 }
-.track-list.plain .chip { text-decoration: line-through; opacity: 0.6; }
+.track-list.plain .chip:not(.chip-hazard) { text-decoration: line-through; opacity: 0.6; }
 
 .extras { display: flex; flex-direction: column; gap: 8px; }
 .check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
@@ -457,8 +457,8 @@ kbd {
 .rules h3 { font-size: 16px; margin: 14px 0 6px; }
 .rules h3 small { font-weight: 500; color: var(--muted); }
 .legend { list-style: none; padding: 0; margin: 0 0 12px; line-height: 1.4; font-size: 14.5px; }
-.legend li { display: flex; gap: 10px; align-items: baseline; margin-bottom: 6px; }
-.legend .sw { flex: none; width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid var(--ink); transform: translateY(2px); }
+.legend li { position: relative; padding-left: 26px; margin-bottom: 6px; }
+.legend .sw { position: absolute; left: 0; top: 3px; width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid var(--ink); }
 .sw-boost { background: #7be69a; }
 .sw-oil { background: #1e1c26; }
 .sw-ice { background: #b2e2fa; }
@@ -467,7 +467,9 @@ kbd {
 .sw-bump { background: #ffd23f; border-color: #f08c00 !important; border-radius: 50% !important; }
 .sw-heart { background: var(--red); border-radius: 50% !important; }
 .lives { color: var(--red); letter-spacing: 1px; }
-.legend .ico { flex: none; width: 16px; text-align: center; }
+.legend .ico { position: absolute; left: -1px; top: 0; width: 18px; text-align: center; }
+.chip-hazard { background: #ffe8d6; border-color: #f4b183; }
+.track-list.calm .chip-hazard { text-decoration: line-through; opacity: 0.55; }
 .item-slot {
   display: flex;
   align-items: center;

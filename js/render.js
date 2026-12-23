@@ -198,6 +198,43 @@
     }
   }
 
+  /** Static scenery for moving hazards: railway lines and falling-rock signs. */
+  function drawHazardScenery(ctx, t, px, thumb) {
+    const E = root.RTEngine;
+    for (const f of t.hazards) {
+      if (f.type === 'train') {
+        const nx = -f.hy, ny = f.hx, L = t.W + t.H;
+        ctx.save();
+        ctx.translate(f.cx, f.cy);
+        ctx.transform(nx, ny, f.hx, f.hy, 0, 0); // local x: along the railway, y: along the road
+        if (!thumb) {
+          ctx.fillStyle = '#9a7b5c';
+          for (let s = -L; s <= L; s += 0.5) ctx.fillRect(s - 0.09, -0.95, 0.18, 1.9);
+        }
+        ctx.fillStyle = '#5b5b66';
+        for (const g of [-0.6, 0.6]) ctx.fillRect(-L, g - (thumb ? 0.15 : 0.06), 2 * L, thumb ? 0.3 : 0.12);
+        ctx.restore();
+      } else if (f.type === 'boulder' && E) {
+        const half = (f.w - 2) / 2;
+        for (const s of [f.s + f.len, f.s]) {
+          const c = E.centrePoint(t, s);
+          const x = c.x - c.hy * (half + 1.3), y = c.y + c.hx * (half + 1.3);
+          const k = thumb ? 1.6 : 1;
+          ctx.beginPath();
+          ctx.moveTo(x, y - 0.6 * k); ctx.lineTo(x + 0.62 * k, y + 0.45 * k); ctx.lineTo(x - 0.62 * k, y + 0.45 * k); ctx.closePath();
+          ctx.fillStyle = '#ffd43b'; ctx.fill();
+          ctx.lineWidth = 2 * px; ctx.strokeStyle = '#2b2a33'; ctx.stroke();
+          if (!thumb) {
+            ctx.fillStyle = '#2b2a33';
+            for (const [dx, dy, r] of [[-0.15, 0.22, 0.12], [0.12, 0.25, 0.1], [0, 0.02, 0.11]]) {
+              ctx.beginPath(); ctx.arc(x + dx, y + dy, r, 0, Math.PI * 2); ctx.fill();
+            }
+          }
+        }
+      }
+    }
+  }
+
   function layer(w, h) {
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
@@ -265,6 +302,7 @@
 
     setT(ctx);
     drawObstacles(ctx, t, px);
+    drawHazardScenery(ctx, t, px, opts.thumb);
 
     // Chequered start/finish line.
     const f = t.cps[0];
@@ -425,6 +463,7 @@
       const anim = view.anim;
 
       this.drawItems(game, px);
+      if (game.hazards.length) this.drawHazards(game, px, false);
 
       // Trails
       for (const p of game.players) {
@@ -434,6 +473,7 @@
       }
 
       const cur = game.player;
+      if (game.hazards.length) this.drawHazards(game, px, true);
 
       // Cars
       for (const p of game.players) {
@@ -473,6 +513,131 @@
       // Move choices for the current human player, on top of the cars so bump targets stay visible
       if (view.options && !anim && !game.over) this.drawOptions(cur, view, px);
 
+    }
+
+    /** Moving hazards: warnings under the trails (top = false), the things themselves above them. */
+    drawHazards(game, px, top) {
+      const ctx = this.ctx, t = this.track;
+      const views = game.hazardView();
+      const drawnTrains = new Set();
+      for (const v of views) {
+        const h = v.h, f = h.f;
+        if (h.type === 'train') {
+          const half = (f.w - 2) / 2;
+          const nx = -f.hy, ny = f.hx;
+          const soon = !v.closed && v.change === 1;
+          if (!top) {
+            if (soon) {
+              // closing next round: the danger zone glows
+              ctx.save();
+              ctx.translate(f.cx, f.cy);
+              ctx.transform(f.hx, f.hy, nx, ny, 0, 0);
+              ctx.fillStyle = 'rgba(214, 40, 40, 0.16)';
+              ctx.fillRect(-f.len / 2, -half - 0.5, f.len, 2 * half + 1);
+              ctx.restore();
+            }
+            continue;
+          }
+          // signal posts on both sides, on the approach
+          for (const side of [-1, 1]) {
+            const sx = f.cx - f.hx * (f.len / 2 + 0.7) + nx * side * (half + 0.9);
+            const sy = f.cy - f.hy * (f.len / 2 + 0.7) + ny * side * (half + 0.9);
+            ctx.fillStyle = '#2b2a33';
+            ctx.beginPath(); roundRect(ctx, sx - 0.28, sy - 0.48, 0.56, 0.96, 0.12); ctx.fill();
+            const red = v.closed || soon;
+            for (const [i, on] of [[0, red], [1, v.closed]]) {
+              ctx.beginPath(); ctx.arc(sx, sy - 0.22 + i * 0.44, 0.16, 0, Math.PI * 2);
+              ctx.fillStyle = on ? '#ff3b3b' : '#4a4a55'; ctx.fill();
+            }
+            if (side === 1 && (v.closed || v.change <= 3)) {
+              const label = v.closed ? `🚂 ${v.change}` : `${v.change}`;
+              const bx = sx + nx * 1.1, by = sy + ny * 1.1;
+              ctx.fillStyle = v.closed ? '#d62828' : soon ? '#e8590c' : '#fff';
+              ctx.strokeStyle = '#2b2a33'; ctx.lineWidth = 1.5 * px;
+              ctx.beginPath(); roundRect(ctx, bx - (v.closed ? 0.9 : 0.45), by - 0.42, v.closed ? 1.8 : 0.9, 0.84, 0.3); ctx.fill(); ctx.stroke();
+              ctx.fillStyle = v.closed || soon ? '#fff' : '#2b2a33';
+              ctx.font = 'bold 0.6px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+              ctx.fillText(label, bx, by + 0.03);
+            }
+          }
+          if (!v.closed || drawnTrains.has(h)) continue;
+          // one train along all closed crossings on the same line
+          let lo = -half - 4, hi = half + 4;
+          for (const w of views) {
+            const g = w.h;
+            if (g === h || g.type !== 'train' || !w.closed) continue;
+            const dx = g.f.cx - f.cx, dy = g.f.cy - f.cy;
+            if (Math.abs(dx * f.hx + dy * f.hy) > 0.5) continue;
+            const along = dx * nx + dy * ny, gh = (g.f.w - 2) / 2 + 4;
+            lo = Math.min(lo, along - gh); hi = Math.max(hi, along + gh);
+            drawnTrains.add(g);
+          }
+          drawnTrains.add(h);
+          ctx.save();
+          ctx.translate(f.cx, f.cy);
+          ctx.transform(nx, ny, f.hx, f.hy, 0, 0);
+          const carLen = 4, gap = 0.35;
+          for (let s = hi, i = 0; s - carLen >= lo - carLen; s -= carLen + gap, i++) {
+            const x0 = Math.max(lo, s - carLen);
+            ctx.fillStyle = i === 0 ? '#c0392b' : '#2f6f4f';
+            ctx.strokeStyle = '#1d1c24'; ctx.lineWidth = 2 * px;
+            ctx.beginPath(); roundRect(ctx, x0, -0.85, s - x0, 1.7, i === 0 ? 0.5 : 0.18); ctx.fill(); ctx.stroke();
+            if (i === 0) {
+              ctx.fillStyle = '#ffe066';
+              ctx.beginPath(); ctx.arc(s - 0.35, -0.45, 0.15, 0, Math.PI * 2); ctx.arc(s - 0.35, 0.45, 0.15, 0, Math.PI * 2); ctx.fill();
+            } else {
+              ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+              for (let wx = x0 + 0.4; wx < s - 0.5; wx += 0.9) ctx.fillRect(wx, -0.45, 0.5, 0.9);
+            }
+          }
+          ctx.restore();
+        } else if (h.type === 'boulder') {
+          if (!top) {
+            if (v.next) {
+              // where it will be next round
+              ctx.setLineDash([3 * px, 3 * px]);
+              ctx.strokeStyle = 'rgba(120, 90, 60, 0.8)'; ctx.lineWidth = 2 * px;
+              ctx.beginPath(); ctx.arc(v.next.x, v.next.y, 1.1, 0, Math.PI * 2); ctx.stroke();
+              ctx.setLineDash([]);
+              if (v.at) {
+                ctx.strokeStyle = 'rgba(120, 90, 60, 0.5)'; ctx.lineWidth = 3 * px;
+                ctx.beginPath(); ctx.moveTo(v.at.x, v.at.y); ctx.lineTo(v.next.x, v.next.y); ctx.stroke();
+              }
+            }
+            continue;
+          }
+          if (!v.at) continue;
+          const { x, y } = v.at;
+          const grad = ctx.createRadialGradient(x - 0.35, y - 0.35, 0.1, x, y, 1.1);
+          grad.addColorStop(0, '#b9b2a8'); grad.addColorStop(1, '#6d655c');
+          ctx.beginPath();
+          for (let i = 0; i <= 12; i++) {
+            const a = (i / 12) * Math.PI * 2, r = 1.1 * (0.9 + 0.1 * Math.sin(i * 2.3 + f.cx));
+            ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+          }
+          ctx.fillStyle = grad; ctx.fill();
+          ctx.strokeStyle = '#3b352f'; ctx.lineWidth = 2 * px; ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(x - 0.4, y + 0.1); ctx.lineTo(x - 0.05, y - 0.15); ctx.lineTo(x + 0.3, y + 0.25);
+          ctx.moveTo(x + 0.1, y - 0.6); ctx.lineTo(x + 0.25, y - 0.3);
+          ctx.lineWidth = 1.5 * px; ctx.stroke();
+        } else if (h.type === 'sheep' && top) {
+          for (const s of h.flock) {
+            // legs, a fleece of puffs, then the head
+            ctx.strokeStyle = '#2b2a33'; ctx.lineWidth = 2 * px;
+            ctx.beginPath();
+            for (const lx of [-0.2, 0.2]) { ctx.moveTo(s.x + lx, s.y + 0.15); ctx.lineTo(s.x + lx, s.y + 0.42); }
+            ctx.stroke();
+            ctx.fillStyle = '#fbfaf6'; ctx.strokeStyle = '#6f6a5f'; ctx.lineWidth = 1.2 * px;
+            for (const [dx, dy] of [[-0.2, -0.12], [0.08, -0.18], [0.24, -0.02], [-0.24, 0.12], [0.04, 0.14]]) {
+              ctx.beginPath(); ctx.arc(s.x + dx, s.y + dy, 0.21, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            }
+            ctx.beginPath(); ctx.arc(s.x, s.y - 0.01, 0.26, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#2b2a33';
+            ctx.beginPath(); ctx.ellipse(s.x + s.hx * 0.44, s.y - 0.1, 0.17, 0.13, 0, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+      }
     }
 
     drawItems(game, px) {

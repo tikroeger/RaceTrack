@@ -159,7 +159,7 @@
       const o = m.o;
       const fx = p.x + hx * (o.fwd || 0) - hy * (o.lat || 0);
       const fy = p.y + hy * (o.fwd || 0) + hx * (o.lat || 0);
-      const f = { type: m.type, cx: fx, cy: fy, hx, hy, i: m.i % n, o };
+      const f = { type: m.type, cx: fx, cy: fy, hx, hy, i: m.i % n, s: cs[m.i % n], o };
       if (o.len != null) { f.len = o.len; f.w = o.w != null ? o.w : p.w + 2; }
       else f.r = o.r != null ? o.r : 1.5;
       if (m.type === 'boost') {
@@ -349,6 +349,18 @@
     return chosen.map((c) => ({ x: c.x, y: c.y }));
   }
 
+  /** Point on the centre line at arc length s (wraps round the lap), with its heading. */
+  function centrePoint(t, s) {
+    s = ((s % t.length) + t.length) % t.length;
+    let lo = 0, hi = t.n - 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (t.cs[mid] <= s) lo = mid; else hi = mid - 1; }
+    const j = (lo + 1) % t.n;
+    const segLen = (j === 0 ? t.length : t.cs[j]) - t.cs[lo];
+    const f = segLen > 0 ? (s - t.cs[lo]) / segLen : 0;
+    const hx = t.cx[j] - t.cx[lo], hy = t.cy[j] - t.cy[lo], l = Math.hypot(hx, hy) || 1;
+    return { x: t.cx[lo] + (t.cx[j] - t.cx[lo]) * f, y: t.cy[lo] + (t.cy[j] - t.cy[lo]) * f, hx: hx / l, hy: hy / l };
+  }
+
   /** Arc-length position of the closest centre-line point (for live standings). */
   function arcPosition(t, x, y) {
     let best = Infinity, bi = 0;
@@ -516,7 +528,7 @@
   const API = {
     RES, VMAX, INF, SURF, GRAVEL_SKIP,
     buildTrack, solve, segOK, exitPoint, crossLine, isOnTrack, pointIndex, onTrackF, arcPosition,
-    surfaceAt, isRamp, accelAllowed, landVelocity, inShape,
+    surfaceAt, isRamp, accelAllowed, landVelocity, inShape, centrePoint,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.RTEngine = API;

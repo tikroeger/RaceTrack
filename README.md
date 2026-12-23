@@ -5,10 +5,11 @@ track drawn on squared paper, where all that matters is momentum.
 
 - **1–4 players**: any mix of humans (hot-seat on one device) and computer drivers
 - **Computer drivers** at three levels. *Hard* drives the mathematically fastest line.
-- **11 tracks** from Easy to Expert, 1–3 laps, with a par (perfect-lap move count) and a local best time for each
+- **14 tracks** from Easy to Expert, 1–3 laps, with a par (perfect-lap move count) and a local best time for each
 - Optional **track features**: oil, ice, gravel traps, boost pads, tyre stacks and a broken bridge to jump
 - Optional **car contact**: slipstream tows, bumping other cars, and a 3-lives crash rule
 - Optional **item boxes**: nitro, oil drops, mines, jammers and shields, on every track
+- Optional **moving hazards**: level-crossing trains, rolling boulders and wandering sheep
 - Optional **driving aids**: mark moves that crash, or moves you can no longer recover from, plus a hint button
 - Mouse, touch, on-screen pad or keyboard (`Q W E / A S D / Z X C` or the number pad, `H` for a hint)
 - Fold the side panel away (button on the board, or `P`) for a bigger track
@@ -60,6 +61,21 @@ move with `U`:
 
 Computer drivers use items too, and steer round mines and slicks.
 
+## Moving hazards (optional)
+
+Three tracks have things that move. They move between rounds, never during
+one, so what you see while you plan is what you get.
+
+| Hazard | Track | Effect |
+| --- | --- | --- |
+| 🚂 Train | Level Crossing | The crossing closes on a timetable; a badge counts the rounds, and red lights mean it closes next round. Driving into the train is a crash; a car left on the crossing gets hit |
+| 🪨 Boulder | Rockfall Pass | Rolls back down the road a few squares a round, on a fixed schedule. A dashed ring shows where it will be next round. It flattens what it rolls over |
+| 🐑 Sheep | Sheep Meadow | Wander one square a round at random. Driving into one is a crash |
+
+The solver can't know where the hazards will be, so the computer drivers use
+the timetables and look three moves ahead. With the hazards switched off these
+are ordinary tracks, and their records are kept apart.
+
 ## Playing / hosting
 
 It's a static site with no build step and no dependencies. Open `index.html`, or
@@ -90,7 +106,8 @@ warnings and each track's par. It takes a few tens of milliseconds per track.
 ### Adding a track
 
 Add an entry to `js/tracks.js`. Every track starts on the finish line heading
-right. Features are placed inline in the path, e.g. `['F', 'oil', { r: 1.6, lat: 1 }]`
+right. Features are placed inline in the path, e.g. `['F', 'oil', { r: 1.6, lat: 1 }]`,
+and moving hazards the same way, e.g. `['H', 'train', { len: 3, period: 10, closed: 3 }]`
 (see the comment at the top of the file). Then check it:
 
 ```sh

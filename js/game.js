@@ -30,6 +30,15 @@
  *  nitro (steer by up to 2 this move), oil (drop a slick), mine (drop a mine:
  *  driving over it is a crash), jammer (the nearest rival can't steer next
  *  move) and shield (passive: absorbs the next crash).
+ *
+ * Optional moving hazards, placed by a track's ['H', ...] markers. They move
+ * between rounds, never during one:
+ *  - train: a level crossing, closed on a fixed timetable. Driving into it
+ *    while the train passes is a crash, and a car left on it gets hit.
+ *  - boulder: rolls back down a stretch of track, against the race, a few
+ *    squares a round on a fixed schedule; it flattens whatever it rolls over.
+ *  - sheep: a flock wandering a field one square a round, at random.
+ * The AI knows the timetables and looks two moves ahead.
  */
 (function (root) {
   'use strict';
@@ -55,6 +64,91 @@
   const BOX_RESPAWN = 3;     // rounds until a box is back
   const OIL_ROUNDS = 12;     // how long a dropped slick lasts
   const MINE_ROUNDS = 20;
+
+  // --------------------------------------------------------------- hazards
+
+  const BOULDER_R = 1.1;
+  const SHEEP_R = 0.5;
+
+  /** First t in [0,1] where segment a->b comes within r of point c, or null. */
+  function segCircle(ax, ay, bx, by, cx, cy, r) {
+    const dx = bx - ax, dy = by - ay, fx = ax - cx, fy = ay - cy;
+    const c = fx * fx + fy * fy - r * r;
+    if (c <= 0) return 0;
+    const a = dx * dx + dy * dy;
+    if (!a) return null;
+    const b = 2 * (fx * dx + fy * dy);
+    const disc = b * b - 4 * a * c;
+    if (disc < 0) return null;
+    const t = (-b - Math.sqrt(disc)) / (2 * a);
+    return t >= 0 && t <= 1 ? t : null;
+  }
+
+  /** First t in [0,1] where segment a->b enters a band (a feature with len and w), or null. */
+  function segBand(f, ax, ay, bx, by) {
+    const lx = (x, y) => (x - f.cx) * f.hx + (y - f.cy) * f.hy;
+    const ly = (x, y) => -(x - f.cx) * f.hy + (y - f.cy) * f.hx;
+    const u0 = lx(ax, ay), v0 = ly(ax, ay), du = lx(bx, by) - u0, dv = ly(bx, by) - v0;
+    let t0 = 0, t1 = 1;
+    for (const [p, q] of [[-du, u0 + f.len / 2], [du, f.len / 2 - u0], [-dv, v0 + f.w / 2], [dv, f.w / 2 - v0]]) {
+      if (p === 0) { if (q < 0) return null; continue; }
+      const r = q / p;
+      if (p < 0) { if (r > t1) return null; if (r > t0) t0 = r; }
+      else { if (r < t0) return null; if (r < t1) t1 = r; }
+    }
+    return t0;
+  }
+
+  function makeHazard(t, f, rng) {
+    const o = f.o;
+    if (f.type === 'train') {
+      return { type: 'train', f, period: o.period || 10, closed: o.closed || 3, offset: o.offset || 0 };
+    }
+    if (f.type === 'boulder') {
+      const speed = o.speed || 3, len = f.len;
+      const m = Math.ceil(len / speed);
+      return {
+        type: 'boulder', f, speed, len, m, cycle: m + 1 + (o.gap || 3), offset: o.offset || 0,
+        lane: Math.max(0, (f.w - 2) / 2 - BOULDER_R - 0.3), top: f.s + len,
+      };
+    }
+    if (f.type === 'sheep') {
+      const zone = [];
+      const r = f.r;
+      const starts = new Set(t.startGrid.map((g) => g.x + ',' + g.y));
+      for (let y = Math.floor(f.cy - r); y <= Math.ceil(f.cy + r); y++) {
+        for (let x = Math.floor(f.cx - r); x <= Math.ceil(f.cx + r); x++) {
+          if (Math.hypot(x - f.cx, y - f.cy) <= r && E.isOnTrack(t, x, y) && !starts.has(x + ',' + y)) zone.push(x + ',' + y);
+        }
+      }
+      const h = { type: 'sheep', f, zone: new Set(zone), flock: [] };
+      const free = zone.slice();
+      for (let i = 0; i < (o.n || 4) && free.length; i++) {
+        const [x, y] = free.splice(Math.floor(rng() * free.length), 1)[0].split(',').map(Number);
+        h.flock.push({ x, y, hx: rng() < 0.5 ? 1 : -1 });
+      }
+      return h;
+    }
+    return null;
+  }
+
+  function trainClosed(h, round) { return ((round + h.offset) % h.period + h.period) % h.period < h.closed; }
+
+  /** Rounds until the crossing next changes (closes if open, opens if closed). */
+  function trainChange(h, round) {
+    const k = ((round + h.offset) % h.period + h.period) % h.period;
+    return k < h.closed ? h.closed - k : h.period - k;
+  }
+
+  function boulderAt(t, h, round) {
+    const r = round + h.offset;
+    const k = ((r % h.cycle) + h.cycle) % h.cycle;
+    if (k > h.m) return null;
+    const pass = Math.floor(r / h.cycle);
+    const lat = (((pass * 7 + 3) % 3) - 1) * h.lane;
+    const c = E.centrePoint(t, h.top - Math.min(k * h.speed, h.len));
+    return { x: c.x - c.hy * lat, y: c.y + c.hx * lat, k };
+  }
 
   function distToSeg(px, py, ax, ay, bx, by) {
     const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
@@ -89,6 +183,7 @@
       this.rng = opts.rng || Math.random;
       this.oils = [];
       this.mines = [];
+      this.events = [];
       this.players = opts.players.map((p, i) => {
         const g = track.startGrid[i];
         return {
@@ -103,6 +198,7 @@
         };
       });
       this.boxes = this.items ? this._placeBoxes() : [];
+      this.hazards = opts.hazards ? track.hazards.map((f) => makeHazard(track, f, this.rng)).filter(Boolean) : [];
       this.current = 0;
       this.round = 1;
       this.over = false;
@@ -138,8 +234,11 @@
           o.locked = !E.accelAllowed(t, p.x, p.y, ax, ay, p.vx, p.vy) || (slides && (ax || ay));
           o.crash = !(E.isOnTrack(t, x, y) && E.segOK(t, p.x, p.y, x, y, jump));
           o.impact = o.crash ? E.exitPoint(t, p.x, p.y, x, y, jump) : null;
-          const mine = this._mineOn(p.x, p.y, o.crash ? o.impact.x : x, o.crash ? o.impact.y : y);
-          if (mine) { o.crash = true; o.mine = mine.m; o.impact = mine.at; }
+          const ex = o.crash ? o.impact.x : x, ey = o.crash ? o.impact.y : y;
+          const mine = this._mineOn(p.x, p.y, ex, ey);
+          const haz = this.hazards.length ? this._hazardOn(p.x, p.y, ex, ey, this.round) : null;
+          if (haz && (!mine || haz.t < mine.t)) { o.crash = true; o.hazard = haz; o.impact = haz.at; }
+          else if (mine) { o.crash = true; o.mine = mine.m; o.impact = mine.at; }
           // velocity after landing (gravel and boost pads change it)
           const lv = o.crash ? { vx, vy } : E.landVelocity(t, x, y, vx, vy);
           const push = dir8(vx, vy);
@@ -184,6 +283,12 @@
           if (o.bump && o.cost < BIG.doomed) {
             if (CRASH_RULES[this.crashRule].damage) o.cost += p.lives <= 1 ? BIG.doomed : o.bump.off ? 0 : 3;
             else o.cost -= o.bump.off ? 3 : 0.5;
+          }
+          if (this.hazards.length && !o.crash && !o.finishes && o.cost < BIG.doomed) {
+            if (this._hitBetween(x, y, this.round) || !this._canEscape(x, y, lv.vx, lv.vy, this.round + 1, 3, table)) {
+              o.doomed = true;
+              o.cost = BIG.doomed + Math.hypot(vx, vy);
+            }
           }
           o.surface = o.crash ? 0 : E.surfaceAt(t, x, y);
           if (o.surface === E.SURF.gravel && !o.finishes) o.cost += E.GRAVEL_SKIP;
@@ -258,6 +363,10 @@
 
       const ev = { player: p, from, ghost: { x: tx, y: ty }, crash: !ok, impact, laps: [], finished: false };
       if (opt.mine) { ev.mine = opt.mine; this.mines = this.mines.filter((m) => m !== opt.mine); }
+      if (opt.hazard) {
+        ev.hazard = opt.hazard.h.type;
+        if (opt.hazard.sheep) this._scatter(opt.hazard.h, opt.hazard.sheep, from);
+      }
       ev.jumped = ok && jump && !E.segOK(t, p.x, p.y, tx, ty, false);
       this._checkpoints(p, from.x, from.y, reach.x, reach.y, ev);
       if (this.items) this._collect(p, from, reach, ev);
@@ -352,7 +461,7 @@
       const R = 4;
       for (let y = Math.floor(impact.y) - R; y <= Math.ceil(impact.y) + R; y++) {
         for (let x = Math.floor(impact.x) - R; x <= Math.ceil(impact.x) + R; x++) {
-          if (!E.isOnTrack(t, x, y) || this.occupied(x, y, p)) continue;
+          if (!E.isOnTrack(t, x, y) || this.occupied(x, y, p) || this._blockedAt(x, y, this.round)) continue;
           const d = Math.hypot(x - impact.x, y - impact.y);
           if (d < bd && E.segOK(t, impact.x, impact.y, x, y)) { bd = d; best = { x, y }; }
         }
@@ -472,7 +581,7 @@
       const n = this.players.length;
       for (let guard = 0; guard < n * 10; guard++) {
         this.current = (this.current + 1) % n;
-        if (this.current === 0) this.round++;
+        if (this.current === 0) { this.round++; if (this.hazards.length) this._hazardsMove(); }
         const p = this.player;
         if (!this.isActive(p)) continue;
         if (p.skip > 0) {
@@ -485,6 +594,138 @@
       }
       this.over = true;
       return skipped;
+    }
+
+    // ---------------------------------------------------------- hazards
+
+    /** First hazard on the way from a to b during a round, or null. */
+    _hazardOn(ax, ay, bx, by, round) {
+      let best = null;
+      const take = (tt, h, extra) => {
+        if (tt == null || (best && best.t <= tt)) return;
+        best = Object.assign({ t: tt, h, at: { x: ax + (bx - ax) * tt, y: ay + (by - ay) * tt } }, extra);
+      };
+      for (const h of this.hazards) {
+        if (h.type === 'train') { if (trainClosed(h, round)) take(segBand(h.f, ax, ay, bx, by), h); }
+        else if (h.type === 'boulder') {
+          const b = boulderAt(this.track, h, round);
+          if (b) take(segCircle(ax, ay, bx, by, b.x, b.y, BOULDER_R), h);
+        } else if (h.type === 'sheep') {
+          for (const s of h.flock) take(segCircle(ax, ay, bx, by, s.x, s.y, SHEEP_R), h, { sheep: s });
+        }
+      }
+      return best;
+    }
+
+    /** Is grid point (x,y) inside a hazard during a round? */
+    _blockedAt(x, y, round) {
+      for (const h of this.hazards) {
+        if (h.type === 'train') { if (trainClosed(h, round) && E.inShape(h.f, x, y)) return true; }
+        else if (h.type === 'boulder') {
+          const b = boulderAt(this.track, h, round);
+          if (b && Math.hypot(x - b.x, y - b.y) <= BOULDER_R) return true;
+        } else if (h.type === 'sheep' && h.flock.some((s) => s.x === x && s.y === y)) return true;
+      }
+      return false;
+    }
+
+    /** Would a car standing at (x,y) be hit when round r turns into r + 1? */
+    _hitBetween(x, y, round) {
+      for (const h of this.hazards) {
+        if (h.type === 'train') { if (trainClosed(h, round + 1) && E.inShape(h.f, x, y)) return h; }
+        else if (h.type === 'boulder') {
+          const a = boulderAt(this.track, h, round), b = boulderAt(this.track, h, round + 1);
+          if (!b) continue;
+          const s = a || b;
+          if (segCircle(s.x, s.y, b.x, b.y, x, y, BOULDER_R) != null) return h;
+        }
+      }
+      return null;
+    }
+
+    /** Can a car at (x,y) with this velocity, moving in round r, keep clear of the hazards for `depth` moves? */
+    _canEscape(x, y, vx, vy, round, depth, table) {
+      const t = this.track;
+      const jump = E.isRamp(t, x, y);
+      for (let ay = -1; ay <= 1; ay++) {
+        for (let ax = -1; ax <= 1; ax++) {
+          if (!E.accelAllowed(t, x, y, ax, ay, vx, vy)) continue;
+          const nvx = vx + ax, nvy = vy + ay, nx = x + nvx, ny = y + nvy;
+          if (!E.isOnTrack(t, nx, ny) || !E.segOK(t, x, y, nx, ny, jump)) continue;
+          if (this._hazardOn(x, y, nx, ny, round)) continue;
+          const lv = E.landVelocity(t, nx, ny, nvx, nvy);
+          if (table(nx, ny, lv.vx, lv.vy) === E.INF) continue;
+          if (this._hitBetween(nx, ny, round)) continue;
+          if (depth > 1 && !this._canEscape(nx, ny, lv.vx, lv.vy, round + 1, depth - 1, table)) continue;
+          return true;
+        }
+      }
+      return false;
+    }
+
+    /** A sheep that was hit hops to a free square of its field, away from the car. */
+    _scatter(h, s, from) {
+      const spots = [...h.zone].map((k) => k.split(',').map(Number))
+        .filter(([x, y]) => !this.occupied(x, y) && !h.flock.some((o) => o !== s && o.x === x && o.y === y) &&
+          Math.hypot(x - s.x, y - s.y) >= 2 && Math.hypot(x - from.x, y - from.y) >= 2);
+      if (!spots.length) return;
+      const [x, y] = spots[Math.floor(this.rng() * spots.length)];
+      s.hx = x >= s.x ? 1 : -1;
+      s.x = x; s.y = y;
+    }
+
+    /** Free grid point nearest to (x,y), clear of cars and hazards. */
+    _nearestFree(x, y, p) {
+      const t = this.track;
+      let best = null, bd = Infinity;
+      for (let k = 0; k < t.px.length; k++) {
+        const gx = t.px[k], gy = t.py[k];
+        const d = Math.hypot(gx - x, gy - y);
+        if (d >= bd || this.occupied(gx, gy, p) || this._blockedAt(gx, gy, this.round)) continue;
+        bd = d; best = { x: gx, y: gy };
+      }
+      return best || { x, y };
+    }
+
+    /** Between rounds: sheep wander, trains arrive, boulders roll over cars. */
+    _hazardsMove() {
+      const r = this.round;
+      for (const h of this.hazards) {
+        if (h.type !== 'sheep') continue;
+        for (const s of h.flock) {
+          if (this.rng() < 0.4) continue;
+          const dx = Math.floor(this.rng() * 3) - 1, dy = Math.floor(this.rng() * 3) - 1;
+          const x = s.x + dx, y = s.y + dy;
+          if (!h.zone.has(x + ',' + y) || this.occupied(x, y) || h.flock.some((o) => o.x === x && o.y === y)) continue;
+          if (dx) s.hx = dx;
+          s.x = x; s.y = y;
+        }
+      }
+      for (const p of this.activePlayers()) {
+        const h = this._hitBetween(p.x, p.y, r - 1);
+        if (!h) continue;
+        const ev = { player: p, hazard: h.type, between: true, from: { x: p.x, y: p.y } };
+        const land = this._nearestFree(p.x, p.y, p);
+        p.x = land.x; p.y = land.y; p.vx = 0; p.vy = 0;
+        p.trail.push({ x: land.x, y: land.y, impact: ev.from });
+        this._penalize(p, ev);
+        ev.to = { x: p.x, y: p.y };
+        this.events.push(ev);
+      }
+      if (!this.activePlayers().length) this.over = true;
+    }
+
+    /** Hazard events since the last call (cars hit between rounds). */
+    takeEvents() { const e = this.events; this.events = []; return e; }
+
+    /** Hazard state for drawing. */
+    hazardView() {
+      const r = this.round;
+      return this.hazards.map((h) => {
+        if (h.type === 'train') return { h, closed: trainClosed(h, r), change: trainChange(h, r) };
+        if (h.type === 'boulder') return { h, at: boulderAt(this.track, h, r), next: boulderAt(this.track, h, r + 1) };
+        return { h };
+      });
     }
 
     /** How far round the race a player is, for live standings. */

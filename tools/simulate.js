@@ -4,7 +4,7 @@
  * races always end and that the difficulty levels behave sensibly.
  *
  * Usage: node tools/simulate.js [races per track] [laps] [extras]
- *   extras: comma-separated, e.g. slipstream,bumping,damage,items,plain
+ *   extras: comma-separated, e.g. slipstream,bumping,damage,items,hazards,plain
  */
 'use strict';
 const E = require('../js/engine.js');
@@ -15,7 +15,7 @@ const races = Number(process.argv[2] || 5);
 const laps = Number(process.argv[3] || 1);
 const extras = new Set((process.argv[4] || '').split(',').filter(Boolean));
 const levels = ['hard', 'medium', 'easy', 'easy'];
-const stats = { pickups: 0, mines: 0, shields: 0 };
+const stats = { pickups: 0, mines: 0, shields: 0, hazardCrash: {}, hazardHit: {} };
 
 for (const def of TRACKS) {
   const track = E.buildTrack(def, { features: !extras.has('plain') });
@@ -25,7 +25,7 @@ for (const def of TRACKS) {
   for (let r = 0; r < races; r++) {
     const g = new Game(track, solver, {
       laps, crashRule: extras.has('damage') ? 'damage' : 'soft',
-      slipstream: extras.has('slipstream'), bumping: extras.has('bumping'), items: extras.has('items'),
+      slipstream: extras.has('slipstream'), bumping: extras.has('bumping'), items: extras.has('items'), hazards: extras.has('hazards'),
       players: levels.map((type, i) => ({ name: type + i, color: '#000', type })),
     });
     let steps = 0;
@@ -37,7 +37,9 @@ for (const def of TRACKS) {
       if (ev.pickup) stats.pickups++;
       if (ev.mine) stats.mines++;
       if (ev.shielded) stats.shields++;
+      if (ev.hazard) stats.hazardCrash[ev.hazard + ':' + ev.player.type] = (stats.hazardCrash[ev.hazard + ':' + ev.player.type] || 0) + 1;
       g.advance();
+      for (const e of g.takeEvents()) stats.hazardHit[e.hazard + ':' + e.player.type] = (stats.hazardHit[e.hazard + ':' + e.player.type] || 0) + 1;
     }
     const st = g.standings();
     wins[st[0].type]++;
@@ -52,3 +54,4 @@ for (const def of TRACKS) {
   );
 }
 if (extras.has('items')) console.log('items:', JSON.stringify(stats));
+if (extras.has('hazards')) console.log('hazards:', JSON.stringify({ crash: stats.hazardCrash, hit: stats.hazardHit }));

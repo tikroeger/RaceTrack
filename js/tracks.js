@@ -16,6 +16,14 @@
  *   ['F', type, { fwd, lat, len, w }]   a band across the road (w defaults to full width)
  * Types: oil, ice, gravel, boost (pushes along the road, or opts.dir = [dx, dy]),
  *        pillar (solid), ramp + chasm (a gap that can only be jumped from the ramp).
+ *
+ * Moving hazards (also optional) are placed the same way, with 'H':
+ *   ['H', 'train', { len, period, closed, offset }]   a level crossing, closed for
+ *        `closed` rounds out of every `period`; crossings with the same timetable on
+ *        one line share a train
+ *   ['H', 'boulder', { len, speed, gap, offset }]     rolls back down the next `len`
+ *        squares of road at `speed` a round, then waits `gap` rounds
+ *   ['H', 'sheep', { r, n, fwd, lat }]                n sheep wandering a field of radius r
  */
 (function (root) {
   'use strict';
@@ -180,6 +188,45 @@
         ['R', 90, 8], ['S', 5], ['F', 'boost', { len: 2, w: 4, lat: 3 }], ['S', 5],
         ['F', 'pillar', { r: 2 }], ['S', 10],
         ['R', 90, 8], ['S', 5], ['F', 'oil', { r: 1.8, lat: -2.5 }], ['S', 5], ['R', 90, 8],
+      ],
+    },
+
+    // ------------------------------------------- tracks with moving hazards
+    {
+      id: 'meadow',
+      name: 'Sheep Meadow',
+      difficulty: 1,
+      blurb: 'A gentle country loop, if the sheep would only stay off the road.',
+      width: 8,
+      path: [
+        ['S', 24], ['R', 90, 8], ['H', 'sheep', { r: 4.5, n: 3, lat: 1 }], ['R', 90, 8],
+        ['S', 8], ['H', 'sheep', { r: 5, n: 5 }], ['S', 16], ['R', 180, 8],
+      ],
+    },
+    {
+      id: 'crossing',
+      name: 'Level Crossing',
+      difficulty: 2,
+      blurb: 'The railway cuts the track twice. Watch the lights: the train waits for nobody.',
+      width: 6,
+      path: [
+        ['S', 14], ['H', 'train', { len: 3, period: 10, closed: 3, offset: 5 }], ['S', 16],
+        ['R', 90, 6], ['S', 10], ['R', 90, 6],
+        ['S', 16], ['H', 'train', { len: 3, period: 10, closed: 3, offset: 5 }], ['S', 14],
+        ['R', 90, 6], ['S', 10], ['R', 90, 6],
+      ],
+    },
+    {
+      id: 'rockfall',
+      name: 'Rockfall Pass',
+      difficulty: 3,
+      blurb: 'A narrow mountain road where boulders roll down at you. Read their line and dodge.',
+      width: 5.5,
+      path: [
+        ['S', 6], ['H', 'boulder', { len: 26, speed: 3, gap: 4 }], ['S', 28],
+        ['R', 90, 6], ['S', 6], ['R', 90, 6],
+        ['S', 6], ['H', 'boulder', { len: 16, speed: 2, gap: 5, offset: 4 }], ['S', 16], ['S', 12],
+        ['R', 90, 6], ['S', 6], ['R', 90, 6],
       ],
     },
   ];

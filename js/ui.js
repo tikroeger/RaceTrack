@@ -52,6 +52,7 @@
     slipstream: false,
     bumping: false,
     items: false,
+    hazards: true,
     panelFolded: false,
     players: [
       { name: 'Player 1', type: 'human' },
@@ -83,10 +84,17 @@
     return Object.keys(FEATURE_NAMES).filter((k) => set.has(k)).map((k) => FEATURE_NAMES[k]);
   }
 
-  /** Records depend on the track, the laps and whether its features were on. */
+  const HAZARD_NAMES = { train: 'trains', boulder: 'boulders', sheep: 'sheep' };
+  function hazardList(def) {
+    const set = new Set(def.path.filter((c) => c[0] === 'H').map((c) => c[1]));
+    return Object.keys(HAZARD_NAMES).filter((k) => set.has(k)).map((k) => HAZARD_NAMES[k]);
+  }
+
+  /** Records depend on the track, the laps and whether its features and hazards were on. */
   function recordKey(id, laps) {
     const def = TRACKS.find((t) => t.id === id);
-    return id + ':' + laps + (featureList(def).length && !settings.features ? ':plain' : '');
+    return id + ':' + laps + (featureList(def).length && !settings.features ? ':plain' : '') +
+      (hazardList(def).length && !settings.hazards ? ':calm' : '');
   }
 
   // ------------------------------------------------------------ setup UI
@@ -106,7 +114,7 @@
           <div class="name-row"><span class="name">${esc(def.name)}</span>
             <span class="diff diff-${def.difficulty}">${DIFFICULTY[def.difficulty]}</span></div>
           <div class="blurb">${esc(def.blurb)}</div>
-          ${featureList(def).length ? `<div class="chips">${featureList(def).map((f) => `<span class="chip">${f}</span>`).join('')}</div>` : ''}
+          ${featureList(def).length || hazardList(def).length ? `<div class="chips">${featureList(def).map((f) => `<span class="chip">${f}</span>`).join('')}${hazardList(def).map((f) => `<span class="chip chip-hazard">${f}</span>`).join('')}</div>` : ''}
           <div class="stats"><span>Par <b class="par">…</b> moves/lap</span><span class="rec"></span></div>
         </div>`;
       card.addEventListener('click', () => { settings.trackId = def.id; saveSettings(); updateTrackSelection(); });
@@ -120,6 +128,7 @@
   function drawThumbs() {
     const list = $('track-list');
     list.classList.toggle('plain', !settings.features);
+    list.classList.toggle('calm', !settings.hazards);
     let i = 0;
     (function next() {
       if (i >= TRACKS.length) return;
@@ -176,6 +185,7 @@
     $('opt-slipstream').checked = settings.slipstream;
     $('opt-bumping').checked = settings.bumping;
     $('opt-items').checked = settings.items;
+    $('opt-hazards').checked = settings.hazards;
   }
 
   function saveSettings() { store.set('settings', settings); }
@@ -193,6 +203,12 @@
     settings.features = e.target.checked;
     saveSettings();
     drawThumbs();
+    updateTrackSelection();
+  });
+  $('opt-hazards').addEventListener('change', (e) => {
+    settings.hazards = e.target.checked;
+    saveSettings();
+    $('track-list').classList.toggle('calm', !settings.hazards);
     updateTrackSelection();
   });
   for (const k of ['slipstream', 'bumping', 'items']) {
@@ -237,6 +253,7 @@
     game = new Game(track, solver, {
       laps: settings.laps, crashRule: settings.crashRule, players: entrants,
       slipstream: settings.slipstream, bumping: settings.bumping, items: settings.items,
+      hazards: settings.hazards,
     });
     $('item-slot').hidden = !settings.items;
     game.hadHumans = entrants.some((p) => p.type === 'human');
@@ -315,6 +332,7 @@
     const dur = fastForward() ? 90 : Math.min(520, 200 + len * 30);
     animate(p, ev, dur, () => {
       const skipped = game.advance();
+      for (const e of game.takeEvents()) describeHazardHit(e);
       for (const s of skipped) log(`${who(s)} sits out a turn.`);
       beginTurn();
     });
@@ -369,6 +387,19 @@
     $('log').prepend(li);
   }
 
+  function penaltyText(ev) {
+    if (ev.shielded) return ', but the shield takes it. 🛡️';
+    if (ev.dnf) return ' and is out of the race.';
+    if (game.crashRule === 'damage') return `: ${ev.lives} ${ev.lives === 1 ? 'life' : 'lives'} left, misses a turn.`;
+    return ev.skip ? ` and misses ${ev.skip} turn${ev.skip > 1 ? 's' : ''}.` : '.';
+  }
+
+  /** A car hit between rounds, standing in the way of a train or boulder. */
+  function describeHazardHit(e) {
+    const what = e.hazard === 'train' ? 'is hit by the train 🚂' : 'is flattened by a boulder 🪨';
+    log(`${who(e.player)} ${what}${penaltyText(e)}`);
+  }
+
   function describeUse(u) {
     const p = u.player;
     if (u.item === 'nitro') log(`${who(p)} fires up the nitro! ⚡`);
@@ -411,9 +442,12 @@
     } else {
       for (const l of ev.laps) log(`${who(p)} completes lap ${l} of ${game.laps}.`);
     }
+    if (ev.hazard === 'train') log(`${who(p)} drives into the passing train! 🚂`);
+    else if (ev.hazard === 'boulder') log(`${who(p)} runs into a boulder! 🪨`);
+    else if (ev.hazard === 'sheep') log(`${who(p)} hits a sheep! 🐑 It trots off, unharmed.`);
     if (ev.crash && !ev.finished && !ev.shielded) {
       const speed = Math.hypot(ev.ghost.x - ev.from.x, ev.ghost.y - ev.from.y).toFixed(1);
-      if (ev.dnf) log(`${who(p)} hits the wall at speed ${speed} and is out of the race.`);
+      if (ev.dnf) log(`${who(p)} ${ev.hazard || ev.mine ? 'crashes' : 'hits the wall'} at speed ${speed} and is out of the race.`);
       else if (game.crashRule === 'damage') log(`${who(p)} crashes at speed ${speed}: ${ev.lives} ${ev.lives === 1 ? 'life' : 'lives'} left, misses a turn.`);
       else log(`${who(p)} crashes at speed ${speed} and misses ${ev.skip === 1 ? 'a turn' : ev.skip + ' turns'}.`);
     }
@@ -446,6 +480,18 @@
     if ((s === E.SURF.oil || game.oilAt(p.x, p.y)) && (p.vx || p.vy)) return 'You\'re on oil: no steering this turn!';
     if (s === E.SURF.ice) return 'You\'re on ice: no diagonal steering.';
     if (s === E.SURF.ramp) return 'You\'re on the ramp: fast enough and you fly over the gap.';
+    for (const v of game.hazardView()) {
+      const f = v.h.f;
+      const near = Math.hypot(p.x - f.cx, p.y - f.cy) < 16;
+      if (v.h.type === 'train' && near) {
+        if (v.closed) return `Train passing: the crossing opens in ${v.change} round${v.change > 1 ? 's' : ''}.`;
+        if (v.change <= 2) return `Train coming! The crossing closes ${v.change === 1 ? 'next round' : 'in 2 rounds'}.`;
+      }
+      if (v.h.type === 'boulder' && (v.at || v.next) && p.vx * f.hx + p.vy * f.hy >= 0) {
+        const b = v.at || v.next;
+        if (Math.hypot(p.x - b.x, p.y - b.y) < 14) return 'Boulder rolling your way: the dashed ring shows where it will be next round.';
+      }
+    }
     return '';
   }
 
