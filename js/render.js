@@ -426,13 +426,12 @@
 
       // Trails
       for (const p of game.players) {
-        const trail = anim && anim.player === p ? p.trail.slice(0, -1) : p.trail;
+        const moving = anim && (anim.player === p || (anim.bump && anim.bump.car === p));
+        const trail = moving ? p.trail.slice(0, -1) : p.trail;
         this.drawTrail(p, trail, px);
       }
 
-      // Move choices for the current human player
       const cur = game.player;
-      if (view.options && !anim && !game.over) this.drawOptions(cur, view, px);
 
       // Cars
       for (const p of game.players) {
@@ -440,6 +439,11 @@
         if (anim && anim.player === p) {
           const pos = this.animPos(anim, p, px);
           x = pos.x; y = pos.y;
+        } else if (anim && anim.bump && anim.bump.car === p) {
+          // the shoved car moves once the bumper arrives
+          const b = anim.bump, g = Math.max(0, (anim.f - 0.75) / 0.25);
+          x = b.from.x + (b.to.x - b.from.x) * g; y = b.from.y + (b.to.y - b.from.y) * g;
+          if (g > 0 && g < 1) drawBurst(ctx, b.from.x, b.from.y, 0.25 + 0.2 * g, px);
         }
         if (p.dnf) {
           ctx.globalAlpha = 0.45;
@@ -451,6 +455,10 @@
         drawCar(ctx, x, y, hx, hy, p.color, px, p === cur && !game.over && !p.finished);
         ctx.globalAlpha = 1;
       }
+
+      // Move choices for the current human player, on top of the cars so bump targets stay visible
+      if (view.options && !anim && !game.over) this.drawOptions(cur, view, px);
+
     }
 
     drawTrail(p, trail, px) {
@@ -566,6 +574,22 @@
           ctx.lineWidth = 1.8 * px;
           drawCross(ctx, o.x, o.y, r * 0.45);
           continue;
+        }
+        if (o.bump) {
+          ctx.strokeStyle = '#f08c00';
+          ctx.lineWidth = 3 * px;
+          ctx.setLineDash([3 * px, 2 * px]);
+          ctx.beginPath(); ctx.arc(o.x, o.y, 0.62, 0, Math.PI * 2); ctx.stroke();
+          ctx.setLineDash([]);
+          drawBurst(ctx, o.x + 0.45, o.y - 0.45, r * 0.9, px);
+          continue;
+        }
+        if (o.tow) {
+          ctx.strokeStyle = '#0a9396';
+          ctx.lineWidth = 1.5 * px;
+          ctx.setLineDash([2 * px, 2 * px]);
+          ctx.beginPath(); ctx.arc(o.x, o.y, r + 0.14, 0, Math.PI * 2); ctx.stroke();
+          ctx.setLineDash([]);
         }
         ctx.beginPath();
         ctx.arc(o.x, o.y, r, 0, Math.PI * 2);

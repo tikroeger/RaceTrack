@@ -48,6 +48,8 @@
     crashRule: 'soft',
     assist: 1,
     features: true,
+    slipstream: false,
+    bumping: false,
     panelFolded: false,
     players: [
       { name: 'Player 1', type: 'human' },
@@ -169,6 +171,8 @@
     sel.innerHTML = Object.entries(CRASH_RULES).map(([k, r]) => `<option value="${k}"${k === settings.crashRule ? ' selected' : ''}>${r.label}</option>`).join('');
     $('assist').value = String(settings.assist);
     $('opt-features').checked = settings.features;
+    $('opt-slipstream').checked = settings.slipstream;
+    $('opt-bumping').checked = settings.bumping;
   }
 
   function saveSettings() { store.set('settings', settings); }
@@ -188,6 +192,9 @@
     drawThumbs();
     updateTrackSelection();
   });
+  for (const k of ['slipstream', 'bumping']) {
+    $('opt-' + k).addEventListener('change', (e) => { settings[k] = e.target.checked; saveSettings(); });
+  }
   $('assist').addEventListener('change', (e) => {
     settings.assist = Number(e.target.value);
     saveSettings();
@@ -224,7 +231,10 @@
   function newGame() {
     clearTimeout(timer);
     const { track, solver } = getTrack(settings.trackId);
-    game = new Game(track, solver, { laps: settings.laps, crashRule: settings.crashRule, players: entrants });
+    game = new Game(track, solver, {
+      laps: settings.laps, crashRule: settings.crashRule, players: entrants,
+      slipstream: settings.slipstream, bumping: settings.bumping,
+    });
     game.hadHumans = entrants.some((p) => p.type === 'human');
     view.game = game;
     view.anim = null;
@@ -306,7 +316,7 @@
 
   function animate(p, ev, dur, done) {
     const start = performance.now();
-    view.anim = { player: p, from: ev.from, impact: ev.impact, to: ev.to, f: 0 };
+    view.anim = { player: p, from: ev.from, impact: ev.impact, to: ev.to, f: 0, bump: ev.bump || null };
     updateSide();
     function frame(now) {
       if (!game || view.game !== game || !view.anim) return;
@@ -356,6 +366,13 @@
   function describe(ev) {
     const p = ev.player;
     if (ev.jumped) log(`${who(p)} flies over the gap!`);
+    if (ev.tow) log(`${who(p)} catches ${who(ev.tow)}'s slipstream: +1 speed.`);
+    if (ev.bump) {
+      const b = ev.bump;
+      if (b.off) log(`${who(p)} shoves ${who(b.car)} off the track!` + (b.dnf ? ` ${who(b.car)} is out.` : ''));
+      else log(`${who(p)} bumps ${who(b.car)}${b.dnf ? ', who is out of lives' : ''}.`);
+      if (b.selfOut) log(`${who(p)} is out of lives too.`);
+    }
     if (ev.surface === E.SURF.boost) log(`${who(p)} hits a boost pad.`);
     else if (ev.surface === E.SURF.gravel) log(`${who(p)} beaches it in the gravel.`);
     else if (ev.surface === E.SURF.oil && (p.vx || p.vy)) log(`${who(p)} slides onto oil.`);
@@ -367,6 +384,7 @@
     if (ev.crash && !ev.finished) {
       const speed = Math.hypot(ev.ghost.x - ev.from.x, ev.ghost.y - ev.from.y).toFixed(1);
       if (ev.dnf) log(`${who(p)} hits the wall at speed ${speed} and is out of the race.`);
+      else if (game.crashRule === 'damage') log(`${who(p)} crashes at speed ${speed}: ${ev.lives} ${ev.lives === 1 ? 'life' : 'lives'} left, misses a turn.`);
       else log(`${who(p)} crashes at speed ${speed} and misses ${ev.skip === 1 ? 'a turn' : ev.skip + ' turns'}.`);
     }
   }
@@ -404,6 +422,7 @@
     const speed = Math.hypot(p.vx, p.vy).toFixed(1);
     const parts = [`Lap ${Math.min(p.lap + 1, game.laps)}/${game.laps}`, `speed ${speed}`, `${p.turns} moves`];
     if (p.skip) parts.push(`<span class="bad">misses ${p.skip} turn${p.skip > 1 ? 's' : ''}</span>`);
+    if (game.crashRule === 'damage') parts.unshift(`<span class="lives">${'♥'.repeat(p.lives)}${'♡'.repeat(Math.max(0, 3 - p.lives))}</span>`);
     return parts.join(' · ');
   }
 
@@ -481,6 +500,8 @@
       b.classList.toggle('crash', !!o && o.crash && view.assist >= 1);
       b.classList.toggle('doomed', !!o && o.doomed && view.assist >= 2);
       b.classList.toggle('hint', !!o && !!view.hint && view.hint.ax === o.ax && view.hint.ay === o.ay);
+      b.classList.toggle('bump', !!o && !!o.bump);
+      b.classList.toggle('tow', !!o && !!o.tow && !o.crash);
     }
   }
 

@@ -7,6 +7,7 @@ track drawn on squared paper, where all that matters is momentum.
 - **Computer drivers** at three levels. *Hard* drives the mathematically fastest line.
 - **11 tracks** from Easy to Expert, 1–3 laps, with a par (perfect-lap move count) and a local best time for each
 - Optional **track features**: oil, ice, gravel traps, boost pads, tyre stacks and a broken bridge to jump
+- Optional **car contact**: slipstream tows, bumping other cars, and a 3-lives crash rule
 - Optional **driving aids**: mark moves that crash, or moves you can no longer recover from, plus a hint button
 - Mouse, touch, on-screen pad or keyboard (`Q W E / A S D / Z X C` or the number pad, `H` for a hint)
 - Fold the side panel away (button on the board, or `P`) for a bigger track
@@ -34,6 +35,13 @@ track drawn on squared paper, where all that matters is momentum.
 | Ramp + water | A move that starts on the ramp may fly over the water |
 
 The solver models all of them, so the computer drivers, hints and par stay exact.
+
+## Car contact (optional)
+
+- **Slipstream:** end a move one or two squares right behind another car, at speed 2+, for a free +1 speed tow.
+- **Bumping:** you may land on another car. It's shoved one square onwards and gains that speed; you lose one.
+  A car shoved off the track crashes.
+- **3 lives** (crash rule): a crash costs a life and a turn; a bump costs both cars a life.
 
 ## Playing / hosting
 

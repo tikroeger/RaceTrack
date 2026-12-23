@@ -15,6 +15,15 @@
  * Optional track features (see engine.js): oil (a moving car can't steer), ice
  * (no diagonal steering), gravel (stops the car, miss a turn), boost pads (free push),
  * pillars, and ramps that let a move fly over a chasm.
+ *
+ * Optional car contact:
+ *  - Slipstream: ending a move one or two squares right behind another car
+ *    (at speed 2 or more) gives a free tow of +1 speed in that direction.
+ *  - Bumping: a car may land on another one. The other car is shoved one
+ *    square on (and gains that speed), the bumper loses one square of speed.
+ *    A car shoved off the track crashes.
+ *  - Damage (a crash rule): three lives; a crash costs one, a bump costs
+ *    both cars one.
  */
 (function (root) {
   'use strict';
@@ -26,7 +35,16 @@
     soft: { label: 'Back to the start of the move, miss 2 turns', skip: 2, back: true },
     hard: { label: 'Back to the start of the move, miss 4 turns', skip: 4, back: true },
     out: { label: 'Out of the race', out: true },
+    damage: { label: '3 lives: lose one per crash or bump', skip: 1, back: true, damage: true },
   };
+  const LIVES = 3;
+
+  /** The nearest of the 8 grid directions to a velocity (null when standing still). */
+  function dir8(vx, vy) {
+    if (!vx && !vy) return null;
+    const l = Math.hypot(vx, vy);
+    return { x: Math.round(vx / l), y: Math.round(vy / l) };
+  }
 
   const AI_LEVELS = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
 
@@ -41,6 +59,8 @@
       this.solver = solver;
       this.laps = opts.laps || 1;
       this.crashRule = CRASH_RULES[opts.crashRule] ? opts.crashRule : 'soft';
+      this.slipstream = !!opts.slipstream;
+      this.bumping = !!opts.bumping;
       this.players = opts.players.map((p, i) => {
         const g = track.startGrid[i];
         return {
@@ -50,6 +70,7 @@
           lap: 0, nextCp: 1,
           finished: false, finishTime: null, dnf: false,
           skip: 0, crashes: 0, moves: 0, turns: 0,
+          lives: LIVES,
         };
       });
       this.current = 0;
@@ -64,8 +85,10 @@
 
     activePlayers() { return this.players.filter((p) => this.isActive(p)); }
 
-    occupied(x, y, except) {
-      return this.players.some((p) => p !== except && this.isActive(p) && p.x === x && p.y === y);
+    occupied(x, y, except) { return !!this.carAt(x, y, except); }
+
+    carAt(x, y, except, except2) {
+      return this.players.find((p) => p !== except && p !== except2 && this.isActive(p) && p.x === x && p.y === y) || null;
     }
 
     /** The nine possible moves for a player, annotated for the UI and the AI. */
@@ -78,12 +101,29 @@
           const vx = p.vx + ax, vy = p.vy + ay;
           const x = p.x + vx, y = p.y + vy;
           const o = { ax, ay, vx, vy, x, y };
-          o.occupied = this.occupied(x, y, p);
+          const other = this.carAt(x, y, p);
+          o.occupied = !!other;
           o.locked = !E.accelAllowed(t, p.x, p.y, ax, ay, p.vx, p.vy);
           o.crash = !(E.isOnTrack(t, x, y) && E.segOK(t, p.x, p.y, x, y, jump));
           o.impact = o.crash ? E.exitPoint(t, p.x, p.y, x, y, jump) : null;
           // velocity after landing (gravel and boost pads change it)
           const lv = o.crash ? { vx, vy } : E.landVelocity(t, x, y, vx, vy);
+          if (other && this.bumping && !o.crash) {
+            const d = dir8(vx, vy);
+            const bx = x + d.x, by = y + d.y;
+            if (!this.carAt(bx, by, p, other)) {
+              o.occupied = false;
+              o.bump = { car: other, dx: d.x, dy: d.y, x: bx, y: by, off: !(E.isOnTrack(t, bx, by) && E.segOK(t, x, y, bx, by)) };
+              lv.vx -= d.x; lv.vy -= d.y;
+            }
+          }
+          if (this.slipstream && !o.crash && !o.bump) {
+            const d = dir8(lv.vx, lv.vy);
+            if (d && Math.hypot(lv.vx, lv.vy) >= 2) {
+              const lead = this.carAt(x + d.x, y + d.y, p) || this.carAt(x + 2 * d.x, y + 2 * d.y, p);
+              if (lead) { o.tow = lead; lv.vx += d.x; lv.vy += d.y; }
+            }
+          }
           o.nvx = lv.vx; o.nvy = lv.vy;
           const fin = E.crossLine(this.track.cps[0], p.x, p.y, x, y);
           const forward = !!fin && fin.dir === 1;
@@ -99,6 +139,10 @@
           else if (o.backwards) o.cost = BIG.backwards;
           else if (o.doomed) o.cost = BIG.doomed + Math.hypot(vx, vy);
           else o.cost = d + (forward ? 0 : this.lapMoves);
+          if (o.bump && o.cost < BIG.doomed) {
+            if (CRASH_RULES[this.crashRule].damage) o.cost += p.lives <= 1 ? BIG.doomed : o.bump.off ? 0 : 3;
+            else o.cost -= o.bump.off ? 3 : 0.5;
+          }
           o.surface = o.crash ? 0 : E.surfaceAt(t, x, y);
           if (o.surface === E.SURF.gravel && !o.finishes) o.cost += E.GRAVEL_SKIP;
           out.push(o);
@@ -154,6 +198,7 @@
       const t = this.track;
       const opt = this.options(p).find((o) => o.ax === ax && o.ay === ay);
       if (opt.occupied) throw new Error('Square occupied');
+      const rule = CRASH_RULES[this.crashRule];
       if (opt.locked) throw new Error('Cannot steer like that here');
       const from = { x: p.x, y: p.y };
       const vx = p.vx + ax, vy = p.vy + ay;
@@ -172,27 +217,59 @@
       this._checkpoints(p, from.x, from.y, reach.x, reach.y, ev);
 
       if (ok) {
-        const lv = E.landVelocity(t, tx, ty, vx, vy);
-        p.x = tx; p.y = ty; p.vx = lv.vx; p.vy = lv.vy;
+        p.x = tx; p.y = ty; p.vx = opt.nvx; p.vy = opt.nvy;
         p.trail.push({ x: tx, y: ty });
         ev.surface = E.surfaceAt(t, tx, ty);
         if (ev.surface === E.SURF.gravel) p.skip = E.GRAVEL_SKIP;
+        if (opt.tow) ev.tow = opt.tow;
+        if (opt.bump) ev.bump = this._shove(p, opt.bump);
       } else {
-        const rule = CRASH_RULES[this.crashRule];
         const land = this._landing(rule.back ? from : impact, p);
         p.x = land.x; p.y = land.y; p.vx = 0; p.vy = 0;
-        p.crashes++;
         p.trail.push({ x: land.x, y: land.y, impact: { x: impact.x, y: impact.y } });
-        if (!p.finished) {
-          if (rule.out) p.dnf = true;
-          else p.skip = rule.skip;
-        }
-        ev.dnf = p.dnf;
-        ev.skip = p.skip;
+        this._penalize(p, ev);
       }
       ev.to = { x: p.x, y: p.y };
       if (!this.activePlayers().length) this.over = true;
       return ev;
+    }
+
+    /** Crash penalty for a car that has already been put back on the track. */
+    _penalize(p, ev) {
+      const rule = CRASH_RULES[this.crashRule];
+      p.crashes++;
+      if (!p.finished) {
+        if (rule.out) p.dnf = true;
+        else {
+          p.skip = rule.skip;
+          if (rule.damage && --p.lives <= 0) p.dnf = true;
+        }
+      }
+      ev.dnf = p.dnf;
+      ev.skip = p.skip;
+      ev.lives = p.lives;
+    }
+
+    /** Car p has landed on another car: shove it one square on. */
+    _shove(p, b) {
+      const car = b.car;
+      const t = this.track;
+      const res = { car, off: b.off, from: { x: car.x, y: car.y } };
+      if (b.off) {
+        const impact = E.exitPoint(t, car.x, car.y, b.x, b.y);
+        const land = this._landing(impact, car);
+        car.x = land.x; car.y = land.y; car.vx = 0; car.vy = 0;
+        car.trail.push({ x: land.x, y: land.y, impact });
+        this._penalize(car, res);
+      } else {
+        car.x = b.x; car.y = b.y; car.vx += b.dx; car.vy += b.dy;
+        car.trail.push({ x: b.x, y: b.y });
+        if (CRASH_RULES[this.crashRule].damage && --car.lives <= 0) { car.dnf = true; res.dnf = true; }
+      }
+      if (CRASH_RULES[this.crashRule].damage && !p.finished && --p.lives <= 0) { p.dnf = true; res.selfOut = true; }
+      res.to = { x: car.x, y: car.y };
+      res.lives = car.lives;
+      return res;
     }
 
     _checkpoints(p, ax, ay, bx, by, ev) {
@@ -274,7 +351,7 @@
     }
   }
 
-  const API = { Game, CRASH_RULES, AI_LEVELS };
+  const API = { Game, CRASH_RULES, AI_LEVELS, LIVES };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.RTGame = API;
 })(typeof window !== 'undefined' ? window : globalThis);

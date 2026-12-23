@@ -461,6 +461,12 @@ kbd {
 .sw-oil { background: #1e1c26; }
 .sw-ice { background: #b2e2fa; }
 .sw-gravel { background: #ecd6a2; }
+.sw-tow { background: #fff; border-color: var(--teal) !important; border-style: dashed !important; border-radius: 50% !important; }
+.sw-bump { background: #ffd23f; border-color: #f08c00 !important; border-radius: 50% !important; }
+.sw-heart { background: var(--red); border-radius: 50% !important; }
+.lives { color: var(--red); letter-spacing: 1px; }
+.pad button.bump { border-color: #f08c00; background: #fff4dc; }
+.pad button.tow { border-color: var(--teal); border-style: dashed; }
 .sw-pillar { background: #3a3a42; border-radius: 50% !important; }
 .sw-ramp { background: repeating-linear-gradient(45deg, #f2a33a 0 3px, #ffe1b0 3px 6px); }
 .rules li { margin-bottom: 8px; }

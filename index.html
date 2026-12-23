@@ -58,6 +58,10 @@
             <div class="extras">
               <label class="check"><input type="checkbox" id="opt-features">
                 <span><b>Track features</b><small>Oil, ice, gravel, boost pads, tyre stacks and jumps, on tracks that have them.</small></span></label>
+              <label class="check"><input type="checkbox" id="opt-slipstream">
+                <span><b>Slipstream</b><small>Finish right behind another car for a free +1 speed tow.</small></span></label>
+              <label class="check"><input type="checkbox" id="opt-bumping">
+                <span><b>Bumping</b><small>Land on a car to shove it a square onwards, maybe off the track.</small></span></label>
             </div>
           </div>
           <p id="setup-error" class="setup-error" role="alert"></p>
@@ -144,6 +148,12 @@
       <li><span class="sw sw-gravel"></span><b>Gravel:</b> stops your car dead, and you miss a turn. It's better than the wall.</li>
       <li><span class="sw sw-pillar"></span><b>Tyre stacks:</b> solid. Drive round them.</li>
       <li><span class="sw sw-ramp"></span><b>Ramp:</b> a move that starts on the ramp may fly over water, if it lands on the road beyond.</li>
+    </ul>
+    <h3>Car contact <small>(optional, under Extras)</small></h3>
+    <ul class="legend">
+      <li><span class="sw sw-tow"></span><b>Slipstream:</b> end your move one or two squares right behind another car, at speed 2 or more, and you're towed: +1 speed in your direction.</li>
+      <li><span class="sw sw-bump"></span><b>Bumping:</b> you may land on another car. It's shoved one square on and gains that speed; you lose one. Shoved off the track counts as a crash.</li>
+      <li><span class="sw sw-heart"></span><b>3 lives</b> (a crash rule): a crash costs a life and a turn; a bump costs <em>both</em> cars a life. Lose all three and you're out.</li>
     </ul>
     <p class="sub">Crash markers and the <b>Hint</b> button are driving aids; you can switch them off in the race rules. Computer drivers come in three levels. <b>Hard</b> drives the mathematically fastest line: beat it and you've driven a perfect race.
       <b>Par</b> on each track is the fewest moves a perfect lap can take.</p>
