@@ -47,10 +47,10 @@
   const CRASH_RULES = {
     // Penalties are big enough that hitting the wall is never a useful way to
     // brake (checked with an exhaustive search over every track).
-    soft: { label: 'Back to the start of the move, miss 2 turns', skip: 2, back: true },
-    hard: { label: 'Back to the start of the move, miss 4 turns', skip: 4, back: true },
+    soft: { label: 'Miss 2 turns', skip: 2, back: true },
+    hard: { label: 'Miss 4 turns', skip: 4, back: true },
     out: { label: 'Out of the race', out: true },
-    damage: { label: '3 lives: lose one per crash or bump', skip: 1, back: true, damage: true },
+    damage: { label: '3 lives (lose one per crash or bump)', skip: 1, back: true, damage: true },
   };
   const LIVES = 3;
 

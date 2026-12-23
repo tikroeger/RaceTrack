@@ -428,14 +428,21 @@
       const t = this.track;
       if (!t) return;
       const parent = this.canvas.parentElement;
-      const dpr = window.devicePixelRatio || 1;
+      let dpr = window.devicePixelRatio || 1;
+      // measure the free space without the old canvas propping its container open
+      this.canvas.style.width = '0px';
+      this.canvas.style.height = '0px';
       const cw = parent.clientWidth, ch = parent.clientHeight;
-      const cell = Math.max(4, Math.min(cw / t.W, ch / t.H));
+      // minCell (set on small screens) keeps the dots big enough to tap; the board then pans.
+      const cell = Math.max(4, this.minCell || 0, Math.min(cw / t.W, ch / t.H));
       const w = Math.floor(t.W * cell), h = Math.floor(t.H * cell);
       this.canvas.style.width = w + 'px';
       this.canvas.style.height = h + 'px';
-      this.canvas.width = Math.round(w * dpr);
-      this.canvas.height = Math.round(h * dpr);
+      const big = w * h * dpr * dpr > 16e6;
+      const k = big ? Math.sqrt(16e6 / (w * h)) : dpr;
+      this.canvas.width = Math.round(w * k);
+      this.canvas.height = Math.round(h * k);
+      dpr = k;
       this.dpr = dpr;
       this.cell = cell;
       this.scale = cell * dpr;

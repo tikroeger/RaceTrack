@@ -42,7 +42,7 @@
             </div>
           </div>
           <label class="field">
-            <span class="field-label">Crashes</span>
+            <span class="field-label">Crash penalty</span>
             <select id="crash-rule"></select>
           </label>
           <label class="field">
@@ -58,18 +58,21 @@
             <div class="extras">
               <label class="check"><input type="checkbox" id="opt-features">
                 <span><b>Track features</b><small>Oil, ice, gravel, boost pads, tyre stacks and jumps, on tracks that have them.</small></span></label>
-              <label class="check"><input type="checkbox" id="opt-slipstream">
-                <span><b>Slipstream</b><small>Finish right behind another car for a free +1 speed tow.</small></span></label>
-              <label class="check"><input type="checkbox" id="opt-bumping">
-                <span><b>Bumping</b><small>Land on a car to shove it a square onwards, maybe off the track.</small></span></label>
               <label class="check"><input type="checkbox" id="opt-hazards">
                 <span><b>Moving hazards</b><small>Trains, rolling boulders and wandering sheep, on the tracks that have them.</small></span></label>
               <label class="check"><input type="checkbox" id="opt-items">
                 <span><b>Item boxes</b><small>Drive through a ? box for nitro, oil, mines, jammers or a shield.</small></span></label>
+              <label class="check"><input type="checkbox" id="opt-slipstream">
+                <span><b>Slipstream</b><small>Finish right behind another car for a free +1 speed tow.</small></span></label>
+              <label class="check"><input type="checkbox" id="opt-bumping">
+                <span><b>Bumping</b><small>Land on a car to shove it a square onwards, maybe off the track.</small></span></label>
             </div>
           </div>
-          <p id="setup-error" class="setup-error" role="alert"></p>
-          <button type="button" id="btn-start" class="btn primary big">Start the race</button>
+          <div class="start-bar">
+            <p id="setup-error" class="setup-error" role="alert"></p>
+            <button type="button" id="btn-start" class="btn primary big">Start the race
+              <small id="start-summary"></small></button>
+          </div>
         </div>
       </div>
     </section>
@@ -95,6 +98,7 @@
           <div class="controls-help">
             <p>Pick one of the nine dots around the
               <b>ghost point</b> (where your car goes if you keep your speed).</p>
+            <p class="touch-help">Tap a dot on the board, or an arrow here. Swipe the board to look around.</p>
             <p class="keys">Keys: the 3&times;3 block <kbd>Q</kbd><kbd>W</kbd><kbd>E</kbd> &hellip; <kbd>Z</kbd><kbd>X</kbd><kbd>C</kbd>
               or the number pad. <kbd>H</kbd> hint, <kbd>P</kbd> hide this panel.</p>
           </div>
@@ -131,12 +135,12 @@
     <div class="dialog-actions">
       <button type="button" class="btn" id="btn-results-view">Look at the track</button>
       <button type="button" class="btn" id="btn-results-new">New race</button>
-      <button type="button" class="btn primary" id="btn-results-again">Race again</button>
+      <button type="button" class="btn primary" id="btn-results-again" autofocus>Race again</button>
     </div>
   </dialog>
 
   <dialog id="dlg-rules" class="dialog rules">
-    <h2>How to play</h2>
+    <h2 tabindex="-1" autofocus>How to play</h2>
     <ol>
       <li><b>Momentum.</b> Each turn your car repeats its last move. That point is the <em>ghost point</em>.</li>
       <li><b>Steer.</b> You may land on the ghost point or any of the 8 points around it. That changes your speed
@@ -149,7 +153,9 @@
         The fewest moves wins. If two cars finish in the same round, the one that crossed the line earlier in its move wins,
         so times like <i>31.4</i> mean the line was crossed 40% of the way into move 32.</li>
     </ol>
-    <h3>Track features <small>(can be switched off under Extras)</small></h3>
+    <p class="extras-intro">Extras: each can be switched on or off in the race rules.</p>
+    <details class="rules-extra">
+      <summary><b>Track features</b> <small>oil, ice, gravel, boosts, jumps</small></summary>
     <ul class="legend">
       <li><span class="sw sw-boost"></span><b>Boost pad:</b> landing on it gives you one extra square of speed in the arrow's direction.</li>
       <li><span class="sw sw-oil"></span><b>Oil:</b> if you're moving when you land on it, you can't steer on your next move.</li>
@@ -158,13 +164,17 @@
       <li><span class="sw sw-pillar"></span><b>Tyre stacks:</b> solid. Drive round them.</li>
       <li><span class="sw sw-ramp"></span><b>Ramp:</b> a move that starts on the ramp may fly over water, if it lands on the road beyond.</li>
     </ul>
-    <h3>Car contact <small>(optional, under Extras)</small></h3>
+    </details>
+    <details class="rules-extra">
+      <summary><b>Car contact</b> <small>slipstream, bumping, 3 lives</small></summary>
     <ul class="legend">
       <li><span class="sw sw-tow"></span><b>Slipstream:</b> end your move one or two squares right behind another car, at speed 2 or more, and you're towed: +1 speed in your direction.</li>
       <li><span class="sw sw-bump"></span><b>Bumping:</b> you may land on another car. It's shoved one square on and gains that speed; you lose one. Shoved off the track counts as a crash.</li>
       <li><span class="sw sw-heart"></span><b>3 lives</b> (a crash rule): a crash costs a life and a turn; a bump costs <em>both</em> cars a life. Lose all three and you're out.</li>
     </ul>
-    <h3>Item boxes <small>(optional, under Extras)</small></h3>
+    </details>
+    <details class="rules-extra">
+      <summary><b>Item boxes</b> <small>nitro, oil, mines, jammers, shields</small></summary>
     <p class="sub" style="margin-bottom:6px">Drive through a <b>?</b> box with empty hands to get an item. Use it before your move with <kbd>U</kbd>.</p>
     <ul class="legend">
       <li><span class="ico">⚡</span><b>Nitro:</b> this move you can steer by up to 2 squares each way.</li>
@@ -173,7 +183,9 @@
       <li><span class="ico">📡</span><b>Jammer:</b> the nearest rival ahead (or behind) can't steer on their next move.</li>
       <li><span class="ico">🛡️</span><b>Shield:</b> works by itself: your next crash costs you no turns or lives.</li>
     </ul>
-    <h3>Moving hazards <small>(optional, under Extras)</small></h3>
+    </details>
+    <details class="rules-extra">
+      <summary><b>Moving hazards</b> <small>trains, boulders, sheep</small></summary>
     <p class="sub" style="margin-bottom:6px">They move between rounds, never during one, so what you see is what you get.</p>
     <ul class="legend">
       <li><span class="ico">🚂</span><b>Level crossing:</b> closes on a timetable. The badge counts the rounds; red lights and a red glow mean it closes next round.
@@ -181,6 +193,7 @@
       <li><span class="ico">🪨</span><b>Boulder:</b> rolls back down the road towards you, a few squares a round. The dashed ring shows where it will be next round. It flattens any car in its way.</li>
       <li><span class="ico">🐑</span><b>Sheep:</b> wander about at random, one square a round. Driving into one is a crash.</li>
     </ul>
+    </details>
     <p class="sub">Crash markers and the <b>Hint</b> button are driving aids; you can switch them off in the race rules. Computer drivers come in three levels. <b>Hard</b> drives the mathematically fastest line: beat it and you've driven a perfect race.
       <b>Par</b> on each track is the fewest moves a perfect lap can take.</p>
     <div class="dialog-actions">

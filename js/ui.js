@@ -141,7 +141,14 @@
     })();
   }
 
+  function updateStartSummary() {
+    const def = TRACKS.find((t) => t.id === settings.trackId) || TRACKS[0];
+    const n = settings.players.filter((p) => p.type !== 'off').length;
+    $('start-summary').textContent = `${def.name} · ${settings.laps} lap${settings.laps > 1 ? 's' : ''} · ${n} driver${n === 1 ? '' : 's'}`;
+  }
+
   function updateTrackSelection() {
+    updateStartSummary();
     for (const card of document.querySelectorAll('.track-card')) {
       card.setAttribute('aria-selected', card.dataset.id === settings.trackId ? 'true' : 'false');
       const rec = records[recordKey(card.dataset.id, settings.laps)];
@@ -168,6 +175,7 @@
         p.type = select.value;
         row.classList.toggle('off', p.type === 'off');
         saveSettings();
+        updateStartSummary();
       });
       list.appendChild(row);
     });
@@ -268,6 +276,8 @@
     document.body.classList.toggle('board-only', settings.panelFolded);
     fitBoard(track);
     renderer.setTrack(track);
+    window.scrollTo(0, 0);
+    followCar(game.player, false);
     const laps = settings.laps === 1 ? '1 lap' : settings.laps + ' laps';
     $('race-meta').textContent = `${track.name} · ${laps}`;
     log(`Lights out on <b>${esc(track.name)}</b>! ${laps}, par ${solver.par} moves a lap.`);
@@ -283,6 +293,7 @@
     document.body.classList.remove('board-only');
     if ($('dlg-results').open) $('dlg-results').close();
     updateTrackSelection();
+    window.scrollTo(0, 0);
   }
 
   /** True when every remaining car is computer driven and a human was racing. */
@@ -316,6 +327,7 @@
     }
     updateSide();
     render();
+    followCar(p);
   }
 
   function doMove(ax, ay) {
@@ -363,18 +375,41 @@
     const btn = $('btn-fold');
     btn.setAttribute('aria-expanded', String(!folded));
     btn.title = folded ? 'Show the side panel (P)' : 'Hide the side panel (P)';
-    if (game) { fitBoard(game.track); renderer.resize(); render(); }
+    if (game) { fitBoard(game.track); renderer.resize(); render(); followCar(game.player, false); }
   }
 
-  /** On narrow screens the board takes the track's own aspect ratio. */
+  const TOUCH_CELL = 16; // smallest grid square on narrow screens, in CSS pixels
+
+  /**
+   * On narrow screens the grid squares stay big enough to tap: the board takes
+   * the track's aspect ratio up to most of the screen height, and pans (it follows
+   * the car whose turn it is) when the track doesn't fit.
+   */
   function fitBoard(track) {
     const wrap = document.querySelector('.board-wrap');
-    if (window.matchMedia('(max-width: 980px)').matches && !settings.panelFolded) {
+    const narrow = window.matchMedia('(max-width: 980px)').matches;
+    renderer.minCell = narrow ? TOUCH_CELL : 0;
+    document.querySelector('.board').classList.toggle('pan', narrow);
+    if (narrow && !settings.panelFolded) {
       const inner = wrap.clientWidth - 24;
-      wrap.style.height = Math.round((inner * track.H) / track.W + 24) + 'px';
+      const cell = Math.max(TOUCH_CELL, inner / track.W);
+      wrap.style.height = Math.round(Math.min(track.H * cell, window.innerHeight * 0.58) + 24) + 'px';
     } else {
       wrap.style.height = '';
     }
+  }
+
+  /** Scroll a panning board so that the current car and its ghost point are in view. */
+  function followCar(p, smooth = true) {
+    const board = document.querySelector('.board');
+    if (!board.classList.contains('pan')) return;
+    const c = renderer.cell;
+    const gx = (p.x + p.vx * 0.75) * c, gy = (p.y + p.vy * 0.75) * c;
+    const w = board.clientWidth, h = board.clientHeight;
+    const inX = gx - board.scrollLeft, inY = gy - board.scrollTop;
+    const margin = Math.max(3 * c, Math.hypot(p.vx, p.vy) * c * 0.6 + 2 * c);
+    if (inX > margin && inX < w - margin && inY > margin && inY < h - margin) return;
+    board.scrollTo({ left: gx - w / 2, top: gy - h / 2, behavior: smooth ? 'smooth' : 'auto' });
   }
 
   // -------------------------------------------------------------- log text
@@ -629,10 +664,10 @@
         records[key] = { time: best.finishTime, name: best.name };
         store.set('records', records);
         note = old
-          ? `New track record for ${best.name}! (old: ${old.time.toFixed(1)} by ${old.name})`
-          : `${best.name} sets the first record on this track: ${best.finishTime.toFixed(1)}.`;
+          ? `🏆 New best human time: ${best.finishTime.toFixed(1)} by ${best.name} (old: ${old.time.toFixed(1)} by ${old.name}).`
+          : `🏆 ${best.name} sets the first best human time on this track: ${best.finishTime.toFixed(1)}.`;
       } else {
-        note = `Track record: ${old.time.toFixed(1)} by ${old.name}.`;
+        note = `Best human time on this track: ${old.time.toFixed(1)} by ${old.name}.`;
       }
     }
     $('results-note').textContent = note;
@@ -687,8 +722,28 @@
   $('btn-fold').addEventListener('click', () => setFolded(!settings.panelFolded));
   $('btn-hint').addEventListener('click', showHint);
   $('btn-use').addEventListener('click', useItem);
-  $('btn-restart').addEventListener('click', newGame);
-  $('btn-new').addEventListener('click', showSetup);
+  /**
+   * Restart and New race throw a race away: while a human is still racing,
+   * the first click only arms the button ("Sure?") for a few seconds.
+   */
+  function guarded(btn, action) {
+    const label = btn.textContent;
+    let armed = null;
+    btn.addEventListener('click', () => {
+      const racing = game && !game.over && game.players.some((p) => p.type === 'human' && p.turns > 0 && game.isActive(p));
+      if (!racing || armed) {
+        clearTimeout(armed); armed = null;
+        btn.textContent = label; btn.classList.remove('armed');
+        action();
+        return;
+      }
+      btn.textContent = 'Sure?';
+      btn.classList.add('armed');
+      armed = setTimeout(() => { armed = null; btn.textContent = label; btn.classList.remove('armed'); }, 2500);
+    });
+  }
+  guarded($('btn-restart'), newGame);
+  guarded($('btn-new'), showSetup);
   $('btn-results-again').addEventListener('click', () => { $('dlg-results').close(); newGame(); });
   $('btn-results-new').addEventListener('click', showSetup);
   $('btn-results-view').addEventListener('click', () => $('dlg-results').close());
@@ -702,7 +757,7 @@
   window.addEventListener('resize', () => {
     if (resizeQueued || !game) return;
     resizeQueued = true;
-    requestAnimationFrame(() => { resizeQueued = false; fitBoard(game.track); renderer.resize(); render(); });
+    requestAnimationFrame(() => { resizeQueued = false; fitBoard(game.track); renderer.resize(); render(); followCar(game.player, false); });
   });
 
   // --------------------------------------------------------------- init
