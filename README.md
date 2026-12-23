@@ -4,6 +4,7 @@ The classic pencil-and-paper racing game, in the browser. Steer a car round a
 track drawn on squared paper, where all that matters is momentum.
 
 - **1–4 players**: any mix of humans (hot-seat on one device) and computer drivers
+- **English and German**: the page starts in the language the browser asks for, and the button in the header switches
 - **Computer drivers** at three levels. *Hard* drives the mathematically fastest line.
 - **14 tracks** from Easy to Expert, 1–3 laps, with a par (perfect-lap move count) and a local best time for each
 - Optional **track features**: oil, ice, gravel traps, boost pads, tyre stacks and a broken bridge to jump
@@ -102,6 +103,7 @@ To publish it with GitHub Pages: *Settings → Pages → Deploy from a branch �
 | `js/game.js` | Rules, turns, crashes, laps and computer drivers (no DOM) |
 | `js/render.js` | Canvas drawing |
 | `js/ui.js` | Screens, input and the turn loop |
+| `js/i18n.js` | Languages: the German text, keyed by the English, and picking the browser's language |
 
 The solver runs a backwards breadth-first search over every
 (position, velocity) state of a track. That gives the exact number of moves

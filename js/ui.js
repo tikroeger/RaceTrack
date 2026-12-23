@@ -8,6 +8,11 @@
   const { Game, CRASH_RULES, ITEMS } = window.RTGame;
   const ITEM_ICONS = { nitro: '⚡', oil: '🛢️', mine: '💣', jammer: '📡', shield: '🛡️', rocket: '🚀' };
   const { Renderer, drawThumb } = window.RTRender;
+  const I18N = window.RTI18N;
+  const t = I18N.t;
+  /** Singular or plural, e.g. plural(n, '1 lap', '{n} laps'). */
+  const plural = (n, one, many) => (n === 1 ? t(one) : t(many, { n }));
+  const lapsText = (n) => plural(n, '1 lap', '{n} laps');
 
   const PLAYER_COLORS = ['#1d6fd8', '#e8590c', '#2a9d4b', '#8e44c9'];
   const TYPES = [
@@ -102,13 +107,13 @@
   const FEATURE_NAMES = { boost: 'boost pads', oil: 'oil', ice: 'ice', gravel: 'gravel', pillar: 'tyre stacks', ramp: 'jump' };
   function featureList(def) {
     const set = new Set(def.path.filter((c) => c[0] === 'F').map((c) => c[1]));
-    return Object.keys(FEATURE_NAMES).filter((k) => set.has(k)).map((k) => FEATURE_NAMES[k]);
+    return Object.keys(FEATURE_NAMES).filter((k) => set.has(k)).map((k) => t(FEATURE_NAMES[k]));
   }
 
   const HAZARD_NAMES = { train: 'trains', boulder: 'boulders', sheep: 'sheep' };
   function hazardList(def) {
     const set = new Set(def.path.filter((c) => c[0] === 'H').map((c) => c[1]));
-    return Object.keys(HAZARD_NAMES).filter((k) => set.has(k)).map((k) => HAZARD_NAMES[k]);
+    return Object.keys(HAZARD_NAMES).filter((k) => set.has(k)).map((k) => t(HAZARD_NAMES[k]));
   }
 
   /** Records depend on the track, the laps and whether its features and hazards were on. */
@@ -133,11 +138,11 @@
       card.innerHTML = `
         <canvas></canvas>
         <div class="info">
-          <div class="name-row"><span class="name">${esc(def.name)}</span>
-            <span class="diff diff-${def.difficulty}">${DIFFICULTY[def.difficulty]}</span></div>
-          <div class="blurb">${esc(def.blurb)}</div>
+          <div class="name-row"><span class="name">${esc(t(def.name))}</span>
+            <span class="diff diff-${def.difficulty}">${t(DIFFICULTY[def.difficulty])}</span></div>
+          <div class="blurb">${esc(t(def.blurb))}</div>
           ${featureList(def).length || hazardList(def).length ? `<div class="chips">${featureList(def).map((f) => `<span class="chip">${f}</span>`).join('')}${hazardList(def).map((f) => `<span class="chip chip-hazard">${f}</span>`).join('')}</div>` : ''}
-          <div class="stats"><span>Par <b class="par">…</b> moves/lap</span><span class="rec"></span></div>
+          <div class="stats"><span>${t('Par <b class="par">…</b> moves/lap')}</span><span class="rec"></span></div>
         </div>`;
       card.addEventListener('click', () => { settings.trackId = def.id; saveSettings(); updateTrackSelection(); });
       list.appendChild(card);
@@ -166,7 +171,7 @@
   function updateStartSummary() {
     const def = TRACKS.find((t) => t.id === settings.trackId) || TRACKS[0];
     const n = settings.players.filter((p) => p.type !== 'off').length;
-    $('start-summary').textContent = `${def.name} · ${settings.laps} lap${settings.laps > 1 ? 's' : ''} · ${n} driver${n === 1 ? '' : 's'}`;
+    $('start-summary').textContent = `${t(def.name)} · ${lapsText(settings.laps)} · ${plural(n, '1 driver', '{n} drivers')}`;
   }
 
   function updateTrackSelection() {
@@ -175,9 +180,16 @@
       card.setAttribute('aria-selected', card.dataset.id === settings.trackId ? 'true' : 'false');
       const rec = records[recordKey(card.dataset.id, settings.laps)];
       card.querySelector('.rec').innerHTML = rec
-        ? `Best (${settings.laps} lap${settings.laps > 1 ? 's' : ''}) <b>${rec.time.toFixed(1)}</b> by ${esc(rec.name)}`
+        ? t('Best ({laps}) <b>{time}</b> by {name}', { laps: lapsText(settings.laps), time: num(rec.time), name: esc(rec.name) })
         : '';
     }
+  }
+
+  /** Default names follow the language; names the player typed stay as they are. */
+  const DEFAULT_NAME = /^(Player|Spieler) ([1-4])$/;
+  function shownName(p, i) {
+    const m = DEFAULT_NAME.exec(p.name);
+    return m && Number(m[2]) === i + 1 ? t('Player {n}', { n: i + 1 }) : p.name;
   }
 
   function renderPlayers() {
@@ -188,8 +200,8 @@
       row.className = 'player-row' + (p.type === 'off' ? ' off' : '');
       row.innerHTML = `
         <span class="swatch" style="background:${PLAYER_COLORS[i]}"></span>
-        <input type="text" maxlength="16" aria-label="Name of driver ${i + 1}" value="${esc(p.name)}">
-        <select aria-label="Driver ${i + 1}">${TYPES.map(([v, l]) => `<option value="${v}"${v === p.type ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+        <input type="text" maxlength="16" aria-label="${t('Name of driver {n}', { n: i + 1 })}" value="${esc(shownName(p, i))}">
+        <select aria-label="${t('Driver {n}', { n: i + 1 })}">${TYPES.map(([v, l]) => `<option value="${v}"${v === p.type ? ' selected' : ''}>${t(l)}</option>`).join('')}</select>`;
       const input = row.querySelector('input');
       const select = row.querySelector('select');
       input.addEventListener('input', () => { p.name = input.value; saveSettings(); });
@@ -209,7 +221,7 @@
       b.setAttribute('aria-checked', String(Number(b.dataset.laps) === settings.laps));
     }
     const sel = $('crash-rule');
-    sel.innerHTML = Object.entries(CRASH_RULES).map(([k, r]) => `<option value="${k}"${k === settings.crashRule ? ' selected' : ''}>${r.label}</option>`).join('');
+    sel.innerHTML = Object.entries(CRASH_RULES).map(([k, r]) => `<option value="${k}"${k === settings.crashRule ? ' selected' : ''}>${I18N.tk('rule:' + k, r.label)}</option>`).join('');
     $('assist').value = String(settings.assist);
     $('opt-features').checked = settings.features;
     $('opt-slipstream').checked = settings.slipstream;
@@ -265,12 +277,12 @@
       .map((p, i) => ({ ...p, color: PLAYER_COLORS[i], slot: i }))
       .filter((p) => p.type !== 'off');
     if (!active.length) {
-      $('setup-error').textContent = 'Add at least one driver.';
+      $('setup-error').textContent = t('Add at least one driver.');
       return;
     }
     $('setup-error').textContent = '';
     entrants = active.map((p, i) => ({
-      name: (p.name || '').trim() || (p.type === 'human' ? 'Player ' + (p.slot + 1) : 'CPU ' + (p.slot + 1)),
+      name: shownName(p, p.slot).trim() || (p.type === 'human' ? t('Player {n}', { n: p.slot + 1 }) : 'CPU ' + (p.slot + 1)),
       color: p.color,
       type: p.type,
     }));
@@ -300,10 +312,13 @@
     renderer.setTrack(track);
     window.scrollTo(0, 0);
     followCar(game.player, false);
-    const laps = settings.laps === 1 ? '1 lap' : settings.laps + ' laps';
-    $('race-meta').textContent = `${track.name} · ${laps}`;
-    log(`Lights out on <b>${esc(track.name)}</b>! ${laps}, par ${solver.par} moves a lap.`);
+    updateRaceMeta();
+    log(t('Lights out on <b>{track}</b>! {laps}, par {par} moves a lap.', { track: esc(t(track.name)), laps: lapsText(settings.laps), par: solver.par }));
     beginTurn();
+  }
+
+  function updateRaceMeta() {
+    if (game) $('race-meta').textContent = `${t(game.track.name)} · ${lapsText(game.laps)}`;
   }
 
   function showSetup() {
@@ -369,7 +384,7 @@
     animate(p, ev, dur, () => {
       const skipped = game.advance();
       for (const e of game.takeEvents()) describeHazardHit(e);
-      for (const s of skipped) log(`${who(s)} sits out a turn.`);
+      for (const s of skipped) log(t('{p} sits out a turn.', { p: who(s) }));
       beginTurn();
     });
   }
@@ -398,7 +413,7 @@
     document.body.classList.toggle('board-only', folded);
     const btn = $('btn-fold');
     btn.setAttribute('aria-expanded', String(!folded));
-    btn.title = folded ? 'Show the side panel (P)' : 'Hide the side panel (P)';
+    btn.title = folded ? t('Show the side panel (P)') : t('Hide the side panel (P)');
     if (game) { fitBoard(game.track); renderer.resize(); render(); followCar(game.player, false); }
   }
 
@@ -447,27 +462,35 @@
   }
 
   function penaltyText(ev) {
-    if (ev.shielded) return ', but the shield takes it. 🛡️';
-    if (ev.dnf) return ' and is out of the race.';
-    if (game.crashRule === 'damage') return `: ${ev.lives} ${ev.lives === 1 ? 'life' : 'lives'} left, misses a turn.`;
-    return ev.skip ? ` and misses ${ev.skip} turn${ev.skip > 1 ? 's' : ''}.` : '.';
+    if (ev.shielded) return t(', but the shield takes it. 🛡️');
+    if (ev.dnf) return t(' and is out of the race.');
+    if (game.crashRule === 'damage') return t(': {lives} left, misses a turn.', { lives: livesText(ev.lives) });
+    return ev.skip ? t(' and misses {turns}.', { turns: turnsText(ev.skip) }) : '.';
+  }
+
+  const livesText = (n) => plural(n, '1 life', '{n} lives');
+  const turnsText = (n) => plural(n, 'a turn', '{n} turns');
+  /** Numbers with one decimal, with the language's decimal sign. */
+  function num(x) {
+    const s = x.toFixed(1);
+    return I18N.lang === 'de' ? s.replace('.', ',') : s;
   }
 
   /** A car hit between rounds, standing in the way of a train or boulder. */
   function describeHazardHit(e) {
-    const what = e.hazard === 'train' ? 'is hit by the train 🚂' : 'is flattened by a boulder 🪨';
-    log(`${who(e.player)} ${what}${penaltyText(e)}`);
+    const what = e.hazard === 'train' ? '{p} is hit by the train 🚂' : '{p} is flattened by a boulder 🪨';
+    log(t(what, { p: who(e.player) }) + penaltyText(e));
   }
 
   function describeUse(u) {
     const p = u.player;
-    if (u.item === 'nitro') log(`${who(p)} fires up the nitro! ⚡`);
-    else if (u.item === 'oil') log(`${who(p)} drops an oil slick. 🛢️`);
-    else if (u.item === 'mine') log(`${who(p)} lays a mine. 💣`);
-    else if (u.item === 'jammer') log(`${who(p)} jams ${who(u.target)}: no steering next move! 📡`);
+    if (u.item === 'nitro') log(t('{p} fires up the nitro! ⚡', { p: who(p) }));
+    else if (u.item === 'oil') log(t('{p} drops an oil slick. 🛢️', { p: who(p) }));
+    else if (u.item === 'mine') log(t('{p} lays a mine. 💣', { p: who(p) }));
+    else if (u.item === 'jammer') log(t('{p} jams {q}: no steering next move! 📡', { p: who(p), q: who(u.target) }));
     else if (u.item === 'rocket') {
-      if (!u.hits.length) log(`${who(p)} fires a rocket 🚀 … and hits nothing.`);
-      for (const h of u.hits) log(`${who(p)}'s rocket 🚀 hits ${who(h.car)}${penaltyText(h)}`);
+      if (!u.hits.length) log(t('{p} fires a rocket 🚀 … and hits nothing.', { p: who(p) }));
+      for (const h of u.hits) log(t("{p}'s rocket 🚀 hits {q}", { p: who(p), q: who(h.car) }) + penaltyText(h));
       blast(u);
     }
   }
@@ -533,37 +556,43 @@
     render();
   }
 
+  const PICKUP = { nitro: 'a nitro', oil: 'an oil drop', mine: 'a mine', jammer: 'a jammer', shield: 'a shield', rocket: 'a rocket' };
+
   function describe(ev) {
     const p = ev.player;
-    if (ev.pickup) log(`${who(p)} picks up ${ITEMS[ev.pickup].label === 'Oil drop' ? 'an oil drop' : 'a ' + ITEMS[ev.pickup].label.toLowerCase()} ${ITEM_ICONS[ev.pickup]}`);
-    if (ev.mine) log(`${who(p)} drives over a mine! 💣`);
-    if (ev.shielded) log(`${who(p)}'s shield takes the hit. 🛡️`);
-    if (ev.bump && ev.bump.shielded) log(`${who(ev.bump.car)}'s shield takes the hit. 🛡️`);
-    if (ev.jumped) log(`${who(p)} flies over the gap!`);
-    if (ev.tow) log(`${who(p)} catches ${who(ev.tow)}'s slipstream: +1 speed.`);
+    const P = who(p);
+    if (ev.pickup) log(t('{p} picks up {item} {icon}', { p: P, item: t(PICKUP[ev.pickup]), icon: ITEM_ICONS[ev.pickup] }));
+    if (ev.mine) log(t('{p} drives over a mine! 💣', { p: P }));
+    if (ev.shielded) log(t("{p}'s shield takes the hit. 🛡️", { p: P }));
+    if (ev.bump && ev.bump.shielded) log(t("{p}'s shield takes the hit. 🛡️", { p: who(ev.bump.car) }));
+    if (ev.jumped) log(t('{p} flies over the gap!', { p: P }));
+    if (ev.tow) log(t("{p} catches {q}'s slipstream: +1 speed.", { p: P, q: who(ev.tow) }));
     if (ev.bump) {
-      const b = ev.bump;
-      if (b.off) log(`${who(p)} shoves ${who(b.car)} ${b.mine ? 'onto a mine 💣' : b.into ? 'into the ' + b.into : 'off the track'}!` + (b.dnf ? ` ${who(b.car)} is out.` : ''));
-      if (b.finished) log(`${who(b.car)} is shoved over the line and takes the chequered flag! 🏁`);
-      else log(`${who(p)} bumps ${who(b.car)}${b.dnf ? ', who is out of lives' : ''}.`);
-      if (b.selfOut) log(`${who(p)} is out of lives too.`);
+      const b = ev.bump, Q = who(b.car);
+      if (b.off) {
+        const where = b.mine ? 'onto a mine 💣' : b.into ? 'into the ' + b.into : 'off the track';
+        log(t('{p} shoves {q} {where}!', { p: P, q: Q, where: t(where) }) + (b.dnf ? t(' {q} is out.', { q: Q }) : ''));
+      }
+      if (b.finished) log(t('{q} is shoved over the line and takes the chequered flag! 🏁', { q: Q }));
+      else log(t(b.dnf ? '{p} bumps {q}, who is out of lives.' : '{p} bumps {q}.', { p: P, q: Q }));
+      if (b.selfOut) log(t('{p} is out of lives too.', { p: P }));
     }
-    if (ev.surface === E.SURF.boost) log(`${who(p)} hits a boost pad.`);
-    else if (ev.surface === E.SURF.gravel) log(`${who(p)} beaches it in the gravel.`);
-    else if (ev.surface === E.SURF.oil && (p.vx || p.vy)) log(`${who(p)} slides onto oil.`);
+    if (ev.surface === E.SURF.boost) log(t('{p} hits a boost pad.', { p: P }));
+    else if (ev.surface === E.SURF.gravel) log(t('{p} beaches it in the gravel.', { p: P }));
+    else if (ev.surface === E.SURF.oil && (p.vx || p.vy)) log(t('{p} slides onto oil.', { p: P }));
     if (ev.finished) {
-      log(`${who(p)} takes the chequered flag after ${p.finishTime.toFixed(1)} moves!`);
+      log(t('{p} takes the chequered flag after {t} moves!', { p: P, t: num(p.finishTime) }));
     } else {
-      for (const l of ev.laps) log(`${who(p)} completes lap ${l} of ${game.laps}.`);
+      for (const l of ev.laps) log(t('{p} completes lap {l} of {n}.', { p: P, l, n: game.laps }));
     }
-    if (ev.hazard === 'train') log(`${who(p)} drives into the passing train! 🚂`);
-    else if (ev.hazard === 'boulder') log(`${who(p)} runs into a boulder! 🪨`);
-    else if (ev.hazard === 'sheep') log(`${who(p)} hits a sheep! 🐑 It trots off, unharmed.`);
+    if (ev.hazard === 'train') log(t('{p} drives into the passing train! 🚂', { p: P }));
+    else if (ev.hazard === 'boulder') log(t('{p} runs into a boulder! 🪨', { p: P }));
+    else if (ev.hazard === 'sheep') log(t('{p} hits a sheep! 🐑 It trots off, unharmed.', { p: P }));
     if (ev.crash && !ev.finished && !ev.shielded) {
-      const speed = Math.hypot(ev.ghost.x - ev.from.x, ev.ghost.y - ev.from.y).toFixed(1);
-      if (ev.dnf) log(`${who(p)} ${ev.hazard || ev.mine ? 'crashes' : 'hits the wall'} at speed ${speed} and is out of the race.`);
-      else if (game.crashRule === 'damage') log(`${who(p)} crashes at speed ${speed}: ${ev.lives} ${ev.lives === 1 ? 'life' : 'lives'} left, misses a turn.`);
-      else log(`${who(p)} crashes at speed ${speed} and misses ${ev.skip === 1 ? 'a turn' : ev.skip + ' turns'}.`);
+      const s = num(Math.hypot(ev.ghost.x - ev.from.x, ev.ghost.y - ev.from.y));
+      if (ev.dnf) log(t(ev.hazard || ev.mine ? '{p} crashes at speed {s} and is out of the race.' : '{p} hits the wall at speed {s} and is out of the race.', { p: P, s }));
+      else if (game.crashRule === 'damage') log(t('{p} crashes at speed {s}: {lives} left, misses a turn.', { p: P, s, lives: livesText(ev.lives) }));
+      else log(t('{p} crashes at speed {s} and misses {turns}.', { p: P, s, turns: turnsText(ev.skip) }));
     }
   }
 
@@ -576,45 +605,44 @@
     if (game.over) {
       const w = game.standings()[0];
       mini.style.borderLeftColor = w.finished ? w.color : 'var(--ink)';
-      mini.innerHTML = w.finished ? `<b>${esc(w.name)} wins!</b>` : '<b>Race over</b>';
+      mini.innerHTML = `<b>${w.finished ? t('{name} wins!', { name: esc(w.name) }) : t('Race over')}</b>`;
       return;
     }
     mini.style.borderLeftColor = p.color;
-    const st = `lap ${Math.min(p.lap + 1, game.laps)}/${game.laps} · speed (${p.vx}, ${p.vy})`;
-    const head = p.type === 'human' && !view.anim ? `${esc(p.name)}, your move` : esc(p.name);
+    const st = t('lap {l}/{n} · speed ({vx}, {vy})', { l: Math.min(p.lap + 1, game.laps), n: game.laps, vx: p.vx, vy: p.vy });
+    const head = p.type === 'human' && !view.anim ? t('{name}, your move', { name: esc(p.name) }) : esc(p.name);
     const note = p.type === 'human' && !view.anim ? surfaceNote(p) : '';
     const item = game.items && p.type === 'human' && (p.item || p.nitro)
-      ? ` · ${p.nitro ? '⚡ nitro on' : ITEM_ICONS[p.item] + ' ' + ITEMS[p.item].label + (p.item === 'shield' ? '' : ' (U)')}` : '';
+      ? ` · ${p.nitro ? t('⚡ nitro on') : ITEM_ICONS[p.item] + ' ' + t(ITEMS[p.item].label) + (p.item === 'shield' ? '' : ' (U)')}` : '';
     mini.innerHTML = `<b style="color:${p.color}">${head}</b> · ${st}${item}${note ? `<div class="note">${note}</div>` : ''}`;
   }
 
   function surfaceNote(p) {
     const s = E.surfaceAt(game.track, p.x, p.y);
-    if (p.jammed && (p.vx || p.vy)) return 'You\'ve been jammed: no steering this turn!';
-    if ((s === E.SURF.oil || game.oilAt(p.x, p.y)) && (p.vx || p.vy)) return 'You\'re on oil: no steering this turn!';
-    if (s === E.SURF.ice) return 'You\'re on ice: no diagonal steering.';
-    if (s === E.SURF.ramp) return 'You\'re on the ramp: fast enough and you fly over the gap.';
+    if (p.jammed && (p.vx || p.vy)) return t("You've been jammed: no steering this turn!");
+    if ((s === E.SURF.oil || game.oilAt(p.x, p.y)) && (p.vx || p.vy)) return t("You're on oil: no steering this turn!");
+    if (s === E.SURF.ice) return t("You're on ice: no diagonal steering.");
+    if (s === E.SURF.ramp) return t("You're on the ramp: fast enough and you fly over the gap.");
     for (const v of game.hazardView()) {
       const f = v.h.f;
       const near = Math.hypot(p.x - f.cx, p.y - f.cy) < 16;
       if (v.h.type === 'train' && near) {
-        if (v.closed) return `Train passing: the crossing opens in ${v.change} round${v.change > 1 ? 's' : ''}.`;
-        if (v.change <= 2) return `Train coming! The crossing closes ${v.change === 1 ? 'next round' : 'in 2 rounds'}.`;
+        if (v.closed) return plural(v.change, 'Train passing: the crossing opens in 1 round.', 'Train passing: the crossing opens in {n} rounds.');
+        if (v.change <= 2) return t(v.change === 1 ? 'Train coming! The crossing closes next round.' : 'Train coming! The crossing closes in 2 rounds.');
       }
       if (v.h.type === 'boulder' && (v.at || v.next) && p.vx * f.hx + p.vy * f.hy >= 0) {
         const b = v.at || v.next;
-        if (Math.hypot(p.x - b.x, p.y - b.y) < 14) return 'Boulder rolling your way: the dashed ring shows where it will be next round.';
+        if (Math.hypot(p.x - b.x, p.y - b.y) < 14) return t('Boulder rolling your way: the dashed ring shows where it will be next round.');
       }
     }
     return '';
   }
 
   function statusLine(p) {
-    if (p.finished) return `<span class="good">Finished in ${p.finishTime.toFixed(1)}</span> · ${p.crashes} crash${p.crashes === 1 ? '' : 'es'}`;
-    if (p.dnf) return '<span class="bad">Out of the race</span>';
-    const speed = Math.hypot(p.vx, p.vy).toFixed(1);
-    const parts = [`Lap ${Math.min(p.lap + 1, game.laps)}/${game.laps}`, `speed ${speed}`, `${p.turns} moves`];
-    if (p.skip) parts.push(`<span class="bad">misses ${p.skip} turn${p.skip > 1 ? 's' : ''}</span>`);
+    if (p.finished) return `<span class="good">${t('Finished in {t}', { t: num(p.finishTime) })}</span> · ${plural(p.crashes, '1 crash', '{n} crashes')}`;
+    if (p.dnf) return `<span class="bad">${t('Out of the race')}</span>`;
+    const parts = [t('Lap {l}/{n}', { l: Math.min(p.lap + 1, game.laps), n: game.laps }), t('speed {s}', { s: num(Math.hypot(p.vx, p.vy)) }), plural(p.turns, '1 move', '{n} moves')];
+    if (p.skip) parts.push(`<span class="bad">${plural(p.skip, 'misses 1 turn', 'misses {n} turns')}</span>`);
     if (game.crashRule === 'damage') parts.unshift(`<span class="lives">${'♥'.repeat(p.lives)}${'♡'.repeat(Math.max(0, 3 - p.lives))}</span>`);
     return parts.join(' · ');
   }
@@ -627,20 +655,20 @@
       const winner = game.standings()[0];
       banner.style.borderLeftColor = winner.finished ? winner.color : 'var(--ink)';
       banner.innerHTML = winner.finished
-        ? `<div class="who">${esc(winner.name)} wins!</div><div class="what">Race over.</div>`
-        : '<div class="who">Race over</div><div class="what">Nobody made it to the finish.</div>';
+        ? `<div class="who">${t('{name} wins!', { name: esc(winner.name) })}</div><div class="what">${t('Race over.')}</div>`
+        : `<div class="who">${t('Race over')}</div><div class="what">${t('Nobody made it to the finish.')}</div>`;
     } else {
       banner.style.borderLeftColor = p.color;
-      const lap = `Lap ${Math.min(p.lap + 1, game.laps)} of ${game.laps}`;
-      const speed = `speed (${p.vx}, ${p.vy})`;
+      const lap = t('Lap {l} of {n}', { l: Math.min(p.lap + 1, game.laps), n: game.laps });
+      const speed = t('speed ({vx}, {vy})', { vx: p.vx, vy: p.vy });
       if (view.anim) {
         banner.innerHTML = `<div class="who" style="color:${p.color}">${esc(p.name)}</div><div class="what">${lap} · ${speed}</div>`;
       } else if (p.type === 'human') {
         const note = surfaceNote(p);
-        banner.innerHTML = `<div class="who" style="color:${p.color}">${esc(p.name)}, your move</div><div class="what">${lap} · ${speed}</div>` +
+        banner.innerHTML = `<div class="who" style="color:${p.color}">${t('{name}, your move', { name: esc(p.name) })}</div><div class="what">${lap} · ${speed}</div>` +
           (note ? `<div class="note">${note}</div>` : '');
       } else {
-        banner.innerHTML = `<div class="who" style="color:${p.color}">${esc(p.name)}</div><div class="what">${TYPE_SHORT[p.type]} is thinking… · ${lap}</div>`;
+        banner.innerHTML = `<div class="who" style="color:${p.color}">${esc(p.name)}</div><div class="what">${t('{type} is thinking… · {lap}', { type: t(TYPE_SHORT[p.type]), lap })}</div>`;
       }
     }
 
@@ -650,7 +678,7 @@
       <li class="${q === p && !game.over ? 'current' : ''}">
         <span class="pos">${q.dnf ? '–' : i + 1}</span>
         <span class="dot" style="background:${q.color}"></span>
-        <span><div class="nm">${esc(q.name)}${q.item ? `<span class="it" title="${ITEMS[q.item].label}">${ITEM_ICONS[q.item]}</span>` : ''}<small>${TYPE_SHORT[q.type]}</small></div>
+        <span><div class="nm">${esc(q.name)}${q.item ? `<span class="it" title="${t(ITEMS[q.item].label)}">${ITEM_ICONS[q.item]}</span>` : ''}<small>${t(TYPE_SHORT[q.type])}</small></div>
         <div class="st">${statusLine(q)}</div></span>
       </li>`).join('');
 
@@ -668,14 +696,14 @@
     const it = p.item ? ITEMS[p.item] : null;
     slot.classList.toggle('empty', !it && !p.nitro);
     $('item-icon').textContent = p.nitro ? '⚡' : it ? ITEM_ICONS[p.item] : '?';
-    $('item-name').textContent = p.nitro ? 'Nitro on!' : it ? it.label : 'No item';
-    $('item-help').textContent = p.nitro ? 'This move you can steer by up to 2 squares.' : it ? it.help : 'Drive through a ? box to get one.';
+    $('item-name').textContent = p.nitro ? t('Nitro on!') : it ? t(it.label) : t('No item');
+    $('item-help').textContent = p.nitro ? t('This move you can steer by up to 2 squares.') : it ? t(it.help) : t('Drive through a ? box to get one.');
     const human = !game.over && p.type === 'human' && !busy;
     $('btn-use').hidden = !it || p.item === 'shield';
     $('btn-use').disabled = !human || !game.canUseItem(p);
-    $('btn-use').firstChild.textContent = aiming() ? 'Cancel ' : 'Use ';
-    if (aiming()) $('item-help').textContent = 'Click a highlighted point to fire. Every car on it or next to it crashes.';
-    else if (p.item === 'rocket' && !game.canUseItem(p)) $('item-help').textContent = 'Fires along your direction of travel, so get moving first.';
+    $('btn-use-label').textContent = aiming() ? t('Cancel') : t('Use');
+    if (aiming()) $('item-help').textContent = t('Click a highlighted point to fire. Every car on it or next to it crashes.');
+    else if (p.item === 'rocket' && !game.canUseItem(p)) $('item-help').textContent = t('Fires along your direction of travel, so get moving first.');
   }
 
   function renderPad() {
@@ -688,7 +716,7 @@
         b.textContent = ARROWS[ax + ',' + ay];
         b.dataset.ax = ax;
         b.dataset.ay = ay;
-        b.setAttribute('aria-label', ax === 0 && ay === 0 ? 'Keep speed' : 'Steer ' + ARROWS[ax + ',' + ay]);
+        b.setAttribute('aria-label', ax === 0 && ay === 0 ? t('Keep speed') : t('Steer {a}', { a: ARROWS[ax + ',' + ay] }));
         b.addEventListener('click', () => pick(ax, ay));
         b.addEventListener('mouseenter', () => {
           const o = findOption(ax, ay);
@@ -729,12 +757,12 @@
   function showResults() {
     const st = game.standings();
     const track = game.track;
-    $('results-title').textContent = st[0].finished ? `${st[0].name} wins!` : 'Race over';
-    $('results-sub').textContent = `${track.name} · ${game.laps} lap${game.laps > 1 ? 's' : ''} · par ${game.solver.par * game.laps} moves`;
+    $('results-title').textContent = st[0].finished ? t('{name} wins!', { name: st[0].name }) : t('Race over');
+    $('results-sub').textContent = t('{track} · {laps} · par {par} moves', { track: t(track.name), laps: lapsText(game.laps), par: game.solver.par * game.laps });
     $('results-body').innerHTML = st.map((p, i) => `
       <tr><td>${p.finished ? i + 1 : '–'}</td>
-      <td><span class="dot" style="background:${p.color}"></span>${esc(p.name)} <small style="color:var(--muted)">${TYPE_SHORT[p.type]}</small></td>
-      <td>${p.finished ? p.finishTime.toFixed(1) + ' moves' : 'DNF'}</td>
+      <td><span class="dot" style="background:${p.color}"></span>${esc(p.name)} <small style="color:var(--muted)">${t(TYPE_SHORT[p.type])}</small></td>
+      <td>${p.finished ? t('{t} moves', { t: num(p.finishTime) }) : t('DNF')}</td>
       <td>${p.crashes}</td></tr>`).join('');
 
     // Track records (human drivers only).
@@ -747,10 +775,10 @@
         records[key] = { time: best.finishTime, name: best.name };
         store.set('records', records);
         note = old
-          ? `🏆 New best human time: ${best.finishTime.toFixed(1)} by ${best.name} (old: ${old.time.toFixed(1)} by ${old.name}).`
-          : `🏆 ${best.name} sets the first best human time on this track: ${best.finishTime.toFixed(1)}.`;
+          ? t('🏆 New best human time: {t} by {name} (old: {o} by {oname}).', { t: num(best.finishTime), name: best.name, o: num(old.time), oname: old.name })
+          : t('🏆 {name} sets the first best human time on this track: {t}.', { name: best.name, t: num(best.finishTime) });
       } else {
-        note = `Best human time on this track: ${old.time.toFixed(1)} by ${old.name}.`;
+        note = t('Best human time on this track: {o} by {oname}.', { o: num(old.time), oname: old.name });
       }
     }
     $('results-note').textContent = note;
@@ -832,19 +860,19 @@
    * the first click only arms the button ("Sure?") for a few seconds.
    */
   function guarded(btn, action) {
-    const label = btn.textContent;
     let armed = null;
+    const label = () => I18N.tk(btn.dataset.i18n, btn.dataset.en || btn.textContent);
     btn.addEventListener('click', () => {
       const racing = game && !game.over && game.players.some((p) => p.type === 'human' && p.turns > 0 && game.isActive(p));
       if (!racing || armed) {
         clearTimeout(armed); armed = null;
-        btn.textContent = label; btn.classList.remove('armed');
+        btn.innerHTML = label(); btn.classList.remove('armed');
         action();
         return;
       }
-      btn.textContent = 'Sure?';
+      btn.textContent = t('Sure?');
       btn.classList.add('armed');
-      armed = setTimeout(() => { armed = null; btn.textContent = label; btn.classList.remove('armed'); }, 2500);
+      armed = setTimeout(() => { armed = null; btn.innerHTML = label(); btn.classList.remove('armed'); }, 2500);
     });
   }
   guarded($('btn-restart'), newGame);
@@ -889,8 +917,32 @@
     });
   });
 
+  // ------------------------------------------------------------- language
+
+  function updateLangButton() {
+    const other = I18N.lang === 'de' ? 'en' : 'de';
+    const b = $('btn-lang');
+    b.textContent = I18N.LANGS[other];
+    b.lang = other;
+    b.setAttribute('aria-label', other === 'de' ? 'Auf Deutsch umstellen' : 'Switch to English');
+    b.dataset.lang = other;
+  }
+  $('btn-lang').addEventListener('click', () => I18N.setLang($('btn-lang').dataset.lang));
+  I18N.onChange(() => {
+    updateLangButton();
+    renderTrackList();
+    renderPlayers();
+    renderRules();
+    renderPad();
+    $('btn-fold').title = settings.panelFolded ? t('Show the side panel (P)') : t('Hide the side panel (P)');
+    if (game) { updateRaceMeta(); updateSide(); }
+  });
+
   // --------------------------------------------------------------- init
 
+  I18N.apply();
+  updateLangButton();
+  $('btn-fold').title = t('Hide the side panel (P)');
   renderTrackList();
   renderPlayers();
   renderRules();

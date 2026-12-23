@@ -10,12 +10,13 @@
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="./" aria-label="RaceTrack home">
+    <a class="brand" href="./" aria-label="RaceTrack home" data-i18n-attr="aria-label:brand.aria">
       <span class="logo">Race<span>Track</span></span>
-      <span class="tag">pencil, paper &amp; momentum</span>
+      <span class="tag" data-i18n="brand.tag">pencil, paper &amp; momentum</span>
     </a>
     <nav>
-      <button type="button" class="btn ghost" id="btn-rules">How to play</button>
+      <button type="button" class="btn ghost lang" id="btn-lang" lang="de" aria-label="Auf Deutsch umstellen">Deutsch</button>
+      <button type="button" class="btn ghost" id="btn-rules" data-i18n="btn.rules">How to play</button>
     </nav>
   </header>
 
@@ -24,53 +25,53 @@
     <section id="setup" class="screen">
       <div class="setup-grid">
         <div class="panel">
-          <h2><span class="step">1</span> Pick a track</h2>
-          <div id="track-list" class="track-list" role="listbox" aria-label="Tracks"></div>
+          <h2><span class="step">1</span> <span data-i18n="setup.track">Pick a track</span></h2>
+          <div id="track-list" class="track-list" role="listbox" aria-label="Tracks" data-i18n-attr="aria-label:setup.tracks"></div>
         </div>
 
         <div class="panel setup-side">
-          <h2><span class="step">2</span> Drivers</h2>
+          <h2><span class="step">2</span> <span data-i18n="setup.drivers">Drivers</span></h2>
           <div id="player-list" class="player-list"></div>
 
-          <h2><span class="step">3</span> Race rules</h2>
+          <h2><span class="step">3</span> <span data-i18n="setup.rules">Race rules</span></h2>
           <div class="field">
-            <span class="field-label">Laps</span>
-            <div class="seg" id="laps" role="radiogroup" aria-label="Laps">
+            <span class="field-label" data-i18n="setup.laps">Laps</span>
+            <div class="seg" id="laps" role="radiogroup" aria-label="Laps" data-i18n-attr="aria-label:setup.laps">
               <button type="button" data-laps="1">1</button>
               <button type="button" data-laps="2">2</button>
               <button type="button" data-laps="3">3</button>
             </div>
           </div>
           <label class="field">
-            <span class="field-label">Crash penalty</span>
+            <span class="field-label" data-i18n="setup.crash">Crash penalty</span>
             <select id="crash-rule"></select>
           </label>
           <label class="field">
-            <span class="field-label">Driving aids</span>
+            <span class="field-label" data-i18n="setup.aids">Driving aids</span>
             <select id="assist">
-              <option value="0">None: you're on your own</option>
-              <option value="1">Mark moves that crash</option>
-              <option value="2">Also mark moves you can't recover from</option>
+              <option value="0" data-i18n="aids.0">None: you're on your own</option>
+              <option value="1" data-i18n="aids.1">Mark moves that crash</option>
+              <option value="2" data-i18n="aids.2">Also mark moves you can't recover from</option>
             </select>
           </label>
           <div class="field">
-            <span class="field-label">Extras</span>
+            <span class="field-label" data-i18n="setup.extras">Extras</span>
             <div class="extras">
               <label class="check"><input type="checkbox" id="opt-features">
-                <span><b>Track features</b><small>Oil, ice, gravel, boost pads, tyre stacks and jumps, on tracks that have them.</small></span></label>
+                <span data-i18n="opt.features"><b>Track features</b><small>Oil, ice, gravel, boost pads, tyre stacks and jumps, on tracks that have them.</small></span></label>
               <label class="check"><input type="checkbox" id="opt-hazards">
-                <span><b>Moving hazards</b><small>Trains, rolling boulders and wandering sheep, on the tracks that have them.</small></span></label>
+                <span data-i18n="opt.hazards"><b>Moving hazards</b><small>Trains, rolling boulders and wandering sheep, on the tracks that have them.</small></span></label>
               <label class="check"><input type="checkbox" id="opt-items">
-                <span><b>Item boxes</b><small>Drive through a ? box for nitro, oil, mines, jammers, a shield or a rocket.</small></span></label>
+                <span data-i18n="opt.items"><b>Item boxes</b><small>Drive through a ? box for nitro, oil, mines, jammers, a shield or a rocket.</small></span></label>
               <label class="check"><input type="checkbox" id="opt-slipstream">
-                <span><b>Slipstream</b><small>Finish right behind another car for a free +1 speed tow.</small></span></label>
+                <span data-i18n="opt.slipstream"><b>Slipstream</b><small>Finish right behind another car for a free +1 speed tow.</small></span></label>
               <label class="check"><input type="checkbox" id="opt-bumping">
-                <span><b>Bumping</b><small>Land on a car to shove it a square onwards, maybe off the track.</small></span></label>
+                <span data-i18n="opt.bumping"><b>Bumping</b><small>Land on a car to shove it a square onwards, maybe off the track.</small></span></label>
             </div>
           </div>
           <div class="start-bar">
             <p id="setup-error" class="setup-error" role="alert"></p>
-            <button type="button" id="btn-start" class="btn primary big">Start the race
+            <button type="button" id="btn-start" class="btn primary big"><span data-i18n="btn.start">Start the race</span>
               <small id="start-summary"></small></button>
           </div>
         </div>
@@ -80,7 +81,7 @@
     <!-- ============================== RACE =============================== -->
     <section id="race" class="screen" hidden>
       <div class="board-wrap">
-        <div class="board"><canvas id="board" aria-label="Race track"></canvas></div>
+        <div class="board"><canvas id="board" aria-label="Race track" data-i18n-attr="aria-label:board.aria"></canvas></div>
         <div id="mini-banner" class="mini-banner" aria-live="polite"></div>
         <button type="button" id="btn-fold" class="fold-btn" aria-controls="race-side" aria-expanded="true"
           title="Hide the side panel (P)">&#x276F;</button>
@@ -90,122 +91,123 @@
         <div id="item-slot" class="item-slot" hidden>
           <span class="item-icon" id="item-icon"></span>
           <span class="item-text"><b id="item-name"></b><small id="item-help"></small></span>
-          <button type="button" class="btn" id="btn-use">Use <kbd>U</kbd></button>
+          <button type="button" class="btn" id="btn-use"><span id="btn-use-label">Use</span> <kbd>U</kbd></button>
         </div>
 
         <div class="controls">
-          <div class="pad" id="pad" aria-label="Change speed"></div>
+          <div class="pad" id="pad" aria-label="Change speed" data-i18n-attr="aria-label:pad.aria"></div>
           <div class="controls-help">
-            <p>Pick one of the nine dots around the
+            <p data-i18n="help.pick">Pick one of the nine dots around the
               <b>ghost point</b> (where your car goes if you keep your speed).</p>
-            <p class="touch-help">Tap a dot on the board, or an arrow here. Swipe the board to look around.</p>
-            <p class="keys">Keys: the 3&times;3 block <kbd>Q</kbd><kbd>W</kbd><kbd>E</kbd> &hellip; <kbd>Z</kbd><kbd>X</kbd><kbd>C</kbd>
+            <p class="touch-help" data-i18n="help.touch">Tap a dot on the board, or an arrow here. Swipe the board to look around.</p>
+            <p class="keys" data-i18n="help.keys">Keys: the 3&times;3 block <kbd>Q</kbd><kbd>W</kbd><kbd>E</kbd> &hellip; <kbd>Z</kbd><kbd>X</kbd><kbd>C</kbd>
               or the number pad. <kbd>H</kbd> hint, <kbd>P</kbd> hide this panel.</p>
           </div>
         </div>
 
         <div class="actions">
-          <button type="button" class="btn" id="btn-hint">Hint</button>
-          <button type="button" class="btn" id="btn-restart">Restart</button>
-          <button type="button" class="btn" id="btn-new">New race</button>
+          <button type="button" class="btn" id="btn-hint" data-i18n="btn.hint">Hint</button>
+          <button type="button" class="btn" id="btn-restart" data-i18n="btn.restart">Restart</button>
+          <button type="button" class="btn" id="btn-new" data-i18n="btn.new">New race</button>
         </div>
 
-        <h3>Standings <span id="race-meta" class="meta"></span></h3>
+        <h3><span data-i18n="race.standings">Standings</span> <span id="race-meta" class="meta"></span></h3>
         <ol id="standings" class="standings"></ol>
 
-        <h3>Race log</h3>
+        <h3 data-i18n="race.log">Race log</h3>
         <ol id="log" class="log"></ol>
       </aside>
     </section>
   </main>
 
-  <footer class="foot">
+  <footer class="foot" data-i18n="foot">
     RaceTrack is a classic pencil-and-paper game, played on squared paper since the 1960s. This is a free browser version.
   </footer>
 
   <!-- ============================== DIALOGS ============================== -->
   <dialog id="dlg-results" class="dialog">
-    <h2 id="results-title">Results</h2>
+    <h2 id="results-title" data-i18n="res.title">Results</h2>
     <p id="results-sub" class="sub"></p>
     <table class="results">
-      <thead><tr><th>#</th><th>Driver</th><th>Time</th><th>Crashes</th></tr></thead>
+      <thead><tr><th>#</th><th data-i18n="res.driver">Driver</th><th data-i18n="res.time">Time</th><th data-i18n="res.crashes">Crashes</th></tr></thead>
       <tbody id="results-body"></tbody>
     </table>
     <p id="results-note" class="note"></p>
     <div class="dialog-actions">
-      <button type="button" class="btn" id="btn-results-view">Look at the track</button>
-      <button type="button" class="btn" id="btn-results-new">New race</button>
-      <button type="button" class="btn primary" id="btn-results-again" autofocus>Race again</button>
+      <button type="button" class="btn" id="btn-results-view" data-i18n="btn.view">Look at the track</button>
+      <button type="button" class="btn" id="btn-results-new" data-i18n="btn.new">New race</button>
+      <button type="button" class="btn primary" id="btn-results-again" autofocus data-i18n="btn.again">Race again</button>
     </div>
   </dialog>
 
   <dialog id="dlg-rules" class="dialog rules">
-    <h2 tabindex="-1" autofocus>How to play</h2>
+    <h2 tabindex="-1" autofocus data-i18n="btn.rules">How to play</h2>
     <ol>
-      <li><b>Momentum.</b> Each turn your car repeats its last move. That point is the <em>ghost point</em>.</li>
-      <li><b>Steer.</b> You may land on the ghost point or any of the 8 points around it. That changes your speed
+      <li data-i18n="rules.momentum"><b>Momentum.</b> Each turn your car repeats its last move. That point is the <em>ghost point</em>.</li>
+      <li data-i18n="rules.steer"><b>Steer.</b> You may land on the ghost point or any of the 8 points around it. That changes your speed
         by at most one square sideways and one square up or down per turn, so plan your braking early.</li>
-      <li><b>Stay on the track.</b> The whole line of your move has to stay on the track. If it leaves the track you
+      <li data-i18n="rules.track"><b>Stay on the track.</b> The whole line of your move has to stay on the track. If it leaves the track you
         <b>crash</b>: your car stops dead, goes back to where the move began, and you miss two turns
         (or four, or you're out of the race, depending on the race rules).</li>
-      <li><b>No parking on other cars.</b> You can't end your move on a point where another car is. Driving <em>through</em> one is fine.</li>
-      <li><b>Win.</b> Go round the track in the direction of the arrows and cross the chequered line.
+      <li data-i18n="rules.park"><b>No parking on other cars.</b> You can't end your move on a point where another car is. Driving <em>through</em> one is fine.</li>
+      <li data-i18n="rules.win"><b>Win.</b> Go round the track in the direction of the arrows and cross the chequered line.
         The fewest moves wins. If two cars finish in the same round, the one that crossed the line earlier in its move wins,
         so times like <i>31.4</i> mean the line was crossed 40% of the way into move 32.</li>
-      <li><b>Fair start.</b> Grid positions are drawn by lot, and who moves first rotates every round,
+      <li data-i18n="rules.fair"><b>Fair start.</b> Grid positions are drawn by lot, and who moves first rotates every round,
         since moving first lets you take the free line.</li>
     </ol>
-    <p class="extras-intro">Extras: each can be switched on or off in the race rules.</p>
+    <p class="extras-intro" data-i18n="rules.extras">Extras: each can be switched on or off in the race rules.</p>
     <details class="rules-extra">
-      <summary><b>Track features</b> <small>oil, ice, gravel, boosts, jumps</small></summary>
+      <summary data-i18n="sum.features"><b>Track features</b> <small>oil, ice, gravel, boosts, jumps</small></summary>
     <ul class="legend">
-      <li><span class="sw sw-boost"></span><b>Boost pad:</b> landing on it gives you one extra square of speed in the arrow's direction.</li>
-      <li><span class="sw sw-oil"></span><b>Oil:</b> if you're moving when you land on it, you can't steer on your next move.</li>
-      <li><span class="sw sw-ice"></span><b>Ice:</b> you can't steer diagonally, so you change speed along one axis only.</li>
-      <li><span class="sw sw-gravel"></span><b>Gravel:</b> stops your car dead, and you miss 3 turns. It keeps the ground you made, so it's still better than the wall.</li>
-      <li><span class="sw sw-pillar"></span><b>Tyre stacks:</b> solid. Drive round them.</li>
-      <li><span class="sw sw-ramp"></span><b>Ramp:</b> a move that starts on the ramp may fly over water, if it lands on the road beyond.
+      <li data-i18n="leg.boost"><span class="sw sw-boost"></span><b>Boost pad:</b> landing on it gives you one extra square of speed in the arrow's direction.</li>
+      <li data-i18n="leg.oil"><span class="sw sw-oil"></span><b>Oil:</b> if you're moving when you land on it, you can't steer on your next move.</li>
+      <li data-i18n="leg.ice"><span class="sw sw-ice"></span><b>Ice:</b> you can't steer diagonally, so you change speed along one axis only.</li>
+      <li data-i18n="leg.gravel"><span class="sw sw-gravel"></span><b>Gravel:</b> stops your car dead, and you miss 3 turns. It keeps the ground you made, so it's still better than the wall.</li>
+      <li data-i18n="leg.pillar"><span class="sw sw-pillar"></span><b>Tyre stacks:</b> solid. Drive round them.</li>
+      <li data-i18n="leg.ramp"><span class="sw sw-ramp"></span><b>Ramp:</b> a move that starts on the ramp may fly over water, if it lands on the road beyond.
         Fall short and you start again at the dashed blue run-up line, far enough back to build up speed.</li>
     </ul>
     </details>
     <details class="rules-extra">
-      <summary><b>Car contact</b> <small>slipstream, bumping, 3 lives</small></summary>
+      <summary data-i18n="sum.contact"><b>Car contact</b> <small>slipstream, bumping, 3 lives</small></summary>
     <ul class="legend">
-      <li><span class="sw sw-tow"></span><b>Slipstream:</b> end your move one or two squares right behind another car, at speed 2 or more, and you're towed: +1 speed in your direction.</li>
-      <li><span class="sw sw-bump"></span><b>Bumping:</b> you may land on another car. It's shoved one square on and gains that speed; you lose one. Shoved off the track counts as a crash.</li>
-      <li><span class="sw sw-heart"></span><b>3 lives</b> (a crash rule): a crash costs a life and a turn; a bump costs <em>both</em> cars a life. Lose all three and you're out.</li>
+      <li data-i18n="leg.tow"><span class="sw sw-tow"></span><b>Slipstream:</b> end your move one or two squares right behind another car, at speed 2 or more, and you're towed: +1 speed in your direction.</li>
+      <li data-i18n="leg.bump"><span class="sw sw-bump"></span><b>Bumping:</b> you may land on another car. It's shoved one square on and gains that speed; you lose one. Shoved off the track counts as a crash.</li>
+      <li data-i18n="leg.lives"><span class="sw sw-heart"></span><b>3 lives</b> (a crash rule): a crash costs a life and a turn; a bump costs <em>both</em> cars a life. Lose all three and you're out.</li>
     </ul>
     </details>
     <details class="rules-extra">
-      <summary><b>Item boxes</b> <small>nitro, oil, mines, jammers, shields, rockets</small></summary>
-    <p class="sub" style="margin-bottom:6px">Drive through a <b>?</b> box with empty hands to get an item. Use it before your move with <kbd>U</kbd>.</p>
+      <summary data-i18n="sum.items"><b>Item boxes</b> <small>nitro, oil, mines, jammers, shields, rockets</small></summary>
+    <p class="sub" style="margin-bottom:6px" data-i18n="items.intro">Drive through a <b>?</b> box with empty hands to get an item. Use it before your move with <kbd>U</kbd>.</p>
     <ul class="legend">
-      <li><span class="ico">⚡</span><b>Nitro:</b> this move you can steer by up to 2 squares each way.</li>
-      <li><span class="ico">🛢️</span><b>Oil drop:</b> leaves a slick where you are, for 12 rounds.</li>
-      <li><span class="ico">💣</span><b>Mine:</b> left where you are. Any car that drives over it crashes.</li>
-      <li><span class="ico">📡</span><b>Jammer:</b> the nearest rival ahead (or behind) can't steer on their next move.</li>
-      <li><span class="ico">🛡️</span><b>Shield:</b> works by itself: your next crash costs you no turns or lives.</li>
-      <li><span class="ico">🚀</span><b>Rocket:</b> fires along your direction of travel (so you must be moving) until it would leave the track.
+      <li data-i18n="leg.nitro"><span class="ico">⚡</span><b>Nitro:</b> this move you can steer by up to 2 squares each way.</li>
+      <li data-i18n="leg.oildrop"><span class="ico">🛢️</span><b>Oil drop:</b> leaves a slick where you are, for 12 rounds.</li>
+      <li data-i18n="leg.mine"><span class="ico">💣</span><b>Mine:</b> left where you are. Any car that drives over it crashes.</li>
+      <li data-i18n="leg.jammer"><span class="ico">📡</span><b>Jammer:</b> the nearest rival ahead (or behind) can't steer on their next move.</li>
+      <li data-i18n="leg.shield"><span class="ico">🛡️</span><b>Shield:</b> works by itself: your next crash costs you no turns or lives.</li>
+      <li data-i18n="leg.rocket"><span class="ico">🚀</span><b>Rocket:</b> fires along your direction of travel (so you must be moving) until it would leave the track.
         Pick any point within one square of its line to blow it up: every car on that point or the 8 around it crashes, as if it hit a wall.</li>
     </ul>
     </details>
     <details class="rules-extra">
-      <summary><b>Moving hazards</b> <small>trains, boulders, sheep</small></summary>
-    <p class="sub" style="margin-bottom:6px">They move between rounds, never during one, so what you see is what you get.</p>
+      <summary data-i18n="sum.hazards"><b>Moving hazards</b> <small>trains, boulders, sheep</small></summary>
+    <p class="sub" style="margin-bottom:6px" data-i18n="hazards.intro">They move between rounds, never during one, so what you see is what you get.</p>
     <ul class="legend">
-      <li><span class="ico">🚂</span><b>Level crossing:</b> closes on a timetable. The badge counts the rounds; red lights and a red glow mean it closes next round.
+      <li data-i18n="leg.train"><span class="ico">🚂</span><b>Level crossing:</b> closes on a timetable. The badge counts the rounds; red lights and a red glow mean it closes next round.
         Driving into the train is a crash, and a car left on the crossing gets hit.</li>
-      <li><span class="ico">🪨</span><b>Boulder:</b> rolls back down the road towards you, a few squares a round. The dashed ring shows where it will be next round. It flattens any car in its way.</li>
-      <li><span class="ico">🐑</span><b>Sheep:</b> wander about at random, one square a round. Driving into one is a crash.</li>
+      <li data-i18n="leg.boulder"><span class="ico">🪨</span><b>Boulder:</b> rolls back down the road towards you, a few squares a round. The dashed ring shows where it will be next round. It flattens any car in its way.</li>
+      <li data-i18n="leg.sheep"><span class="ico">🐑</span><b>Sheep:</b> wander about at random, one square a round. Driving into one is a crash.</li>
     </ul>
     </details>
-    <p class="sub">Crash markers and the <b>Hint</b> button are driving aids; you can switch them off in the race rules. Computer drivers come in three levels. <b>Hard</b> drives the mathematically fastest line: beat it and you've driven a perfect race.
+    <p class="sub" data-i18n="rules.aids">Crash markers and the <b>Hint</b> button are driving aids; you can switch them off in the race rules. Computer drivers come in three levels. <b>Hard</b> drives the mathematically fastest line: beat it and you've driven a perfect race.
       <b>Par</b> on each track is the fewest moves a perfect lap can take.</p>
     <div class="dialog-actions">
-      <button type="button" class="btn primary" id="btn-rules-close">Got it</button>
+      <button type="button" class="btn primary" id="btn-rules-close" data-i18n="btn.gotit">Got it</button>
     </div>
   </dialog>
 
+  <script src="js/i18n.js"></script>
   <script src="js/engine.js"></script>
   <script src="js/tracks.js"></script>
   <script src="js/game.js"></script>
