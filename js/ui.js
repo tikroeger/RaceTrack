@@ -18,9 +18,9 @@
   const TYPES = [
     ['off', 'Not racing'],
     ['human', 'Human'],
-    ['easy', 'Computer: Easy'],
-    ['medium', 'Computer: Medium'],
-    ['hard', 'Computer: Hard'],
+    ['easy', 'CPU: Easy'],
+    ['medium', 'CPU: Medium'],
+    ['hard', 'CPU: Hard'],
   ];
   const TYPE_SHORT = { human: '', easy: 'CPU easy', medium: 'CPU medium', hard: 'CPU hard' };
   const ARROWS = { '-1,-1': '↖', '0,-1': '↑', '1,-1': '↗', '-1,0': '←', '0,0': '•', '1,0': '→', '-1,1': '↙', '0,1': '↓', '1,1': '↘' };
@@ -272,14 +272,18 @@
   let busy = false;
   const view = { game: null, options: null, hover: null, hint: null, anim: null, assist: settings.assist };
 
+  let setupError = '';
+
   function startRace() {
     const active = settings.players
       .map((p, i) => ({ ...p, color: PLAYER_COLORS[i], slot: i }))
       .filter((p) => p.type !== 'off');
     if (!active.length) {
-      $('setup-error').textContent = t('Add at least one driver.');
+      setupError = 'Add at least one driver.';
+      $('setup-error').textContent = t(setupError);
       return;
     }
+    setupError = '';
     $('setup-error').textContent = '';
     entrants = active.map((p, i) => ({
       name: shownName(p, p.slot).trim() || (p.type === 'human' ? t('Player {n}', { n: p.slot + 1 }) : 'CPU ' + (p.slot + 1)),
@@ -301,6 +305,9 @@
     game.hadHumans = entrants.some((p) => p.type === 'human');
     view.game = game;
     view.anim = null;
+    view.blast = null;
+    view.rocket = null;
+    view.rocketHover = null;
     view.assist = settings.assist;
     $('log').innerHTML = '';
     $('setup').hidden = true;
@@ -325,8 +332,12 @@
     clearTimeout(timer);
     game = null;
     view.game = null;
+    view.blast = null;
+    view.rocket = null;
+    view.rocketHover = null;
     $('race').hidden = true;
     $('setup').hidden = false;
+    if (thumbsStale) { thumbsStale = false; renderTrackList(); }
     document.body.classList.remove('board-only');
     if ($('dlg-results').open) $('dlg-results').close();
     updateTrackSelection();
@@ -464,7 +475,7 @@
   function penaltyText(ev) {
     if (ev.shielded) return t(', but the shield takes it. 🛡️');
     if (ev.dnf) return t(' and is out of the race.');
-    if (game.crashRule === 'damage') return t(': {lives} left, misses a turn.', { lives: livesText(ev.lives) });
+    if (game.crashRule === 'damage') return t(': {lives} left, misses {turns}.', { lives: livesText(ev.lives), turns: turnsText(ev.skip) });
     return ev.skip ? t(' and misses {turns}.', { turns: turnsText(ev.skip) }) : '.';
   }
 
@@ -490,7 +501,7 @@
     else if (u.item === 'jammer') log(t('{p} jams {q}: no steering next move! 📡', { p: who(p), q: who(u.target) }));
     else if (u.item === 'rocket') {
       if (!u.hits.length) log(t('{p} fires a rocket 🚀 … and hits nothing.', { p: who(p) }));
-      for (const h of u.hits) log(t("{p}'s rocket 🚀 hits {q}", { p: who(p), q: who(h.car) }) + penaltyText(h));
+      for (const h of u.hits) log(t("{q} is hit by {p}'s rocket 🚀", { p: who(p), q: who(h.car) }) + penaltyText(h));
       blast(u);
     }
   }
@@ -499,8 +510,10 @@
   function blast(u) {
     const start = performance.now(), dur = fastForward() ? 200 : 700;
     view.blast = { from: u.from, x: u.target.x, y: u.target.y, f: 0 };
+    const owner = game;
     (function frame(now) {
-      if (!view.blast || !game) return;
+      if (!view.blast) return;
+      if (game !== owner) { view.blast = null; return; }
       view.blast.f = Math.min(1, (now - start) / dur);
       if (view.blast.f >= 1) view.blast = null;
       render();
@@ -576,6 +589,7 @@
       if (b.finished) log(t('{q} is shoved over the line and takes the chequered flag! 🏁', { q: Q }));
       else log(t(b.dnf ? '{p} bumps {q}, who is out of lives.' : '{p} bumps {q}.', { p: P, q: Q }));
       if (b.selfOut) log(t('{p} is out of lives too.', { p: P }));
+      if (!b.off && b.surface === E.SURF.gravel) log(t('{q} is shoved into the gravel.', { q: Q }));
     }
     if (ev.surface === E.SURF.boost) log(t('{p} hits a boost pad.', { p: P }));
     else if (ev.surface === E.SURF.gravel) log(t('{p} beaches it in the gravel.', { p: P }));
@@ -591,7 +605,7 @@
     if (ev.crash && !ev.finished && !ev.shielded) {
       const s = num(Math.hypot(ev.ghost.x - ev.from.x, ev.ghost.y - ev.from.y));
       if (ev.dnf) log(t(ev.hazard || ev.mine ? '{p} crashes at speed {s} and is out of the race.' : '{p} hits the wall at speed {s} and is out of the race.', { p: P, s }));
-      else if (game.crashRule === 'damage') log(t('{p} crashes at speed {s}: {lives} left, misses a turn.', { p: P, s, lives: livesText(ev.lives) }));
+      else if (game.crashRule === 'damage') log(t('{p} crashes at speed {s}: {lives} left, misses {turns}.', { p: P, s, lives: livesText(ev.lives), turns: turnsText(ev.skip) }));
       else log(t('{p} crashes at speed {s} and misses {turns}.', { p: P, s, turns: turnsText(ev.skip) }));
     }
   }
@@ -703,7 +717,10 @@
     $('btn-use').disabled = !human || !game.canUseItem(p);
     $('btn-use-label').textContent = aiming() ? t('Cancel') : t('Use');
     if (aiming()) $('item-help').textContent = t('Click a highlighted point to fire. Every car on it or next to it crashes.');
-    else if (p.item === 'rocket' && !game.canUseItem(p)) $('item-help').textContent = t('Fires along your direction of travel, so get moving first.');
+    else if (p.item === 'rocket' && !game.canUseItem(p)) {
+      $('item-help').textContent = p.vx || p.vy ? t('Nothing to aim at: the track ends right in front of you.') : t('Fires along your direction of travel, so get moving first.');
+    }
+    if (aiming() && pointerType === 'touch') $('item-help').textContent = t('Tap a highlighted point to see the blast, tap it again to fire.');
   }
 
   function renderPad() {
@@ -746,9 +763,9 @@
 
   function pick(ax, ay) {
     if (!game || busy || game.over || game.player.type !== 'human') return;
-    if (aiming()) { view.rocket = null; view.rocketHover = null; }
     const o = findOption(ax, ay);
     if (!o || o.occupied || o.locked) return;
+    if (aiming()) { view.rocket = null; view.rocketHover = null; }
     doMove(ax, ay);
   }
 
@@ -809,8 +826,13 @@
     return best;
   }
 
+  // a tap also sends a mouse move: remember what kind of pointer is in use
+  let pointerType = 'mouse';
+  for (const ev of ['pointerdown', 'pointermove']) canvas.addEventListener(ev, (e) => { pointerType = e.pointerType || 'mouse'; });
+
   canvas.addEventListener('mousemove', (e) => {
     if (aiming() && !busy) {
+      if (pointerType === 'touch') return;
       const q = rocketTargetAt(e);
       if (q !== view.rocketHover) { view.rocketHover = q; render(); }
       return;
@@ -819,11 +841,17 @@
     const o = optionAt(e);
     if (o !== view.hover) { view.hover = o && !o.occupied && !o.locked ? o : null; render(); }
   });
-  canvas.addEventListener('mouseleave', () => { if (view.hover) { view.hover = null; render(); } });
+  canvas.addEventListener('mouseleave', () => {
+    if (pointerType === 'touch') return;
+    if (view.hover || view.rocketHover) { view.hover = null; view.rocketHover = null; render(); }
+  });
   canvas.addEventListener('click', (e) => {
     if (aiming() && !busy) {
       const q = rocketTargetAt(e);
-      if (q) fireRocket(q);
+      if (!q) return;
+      // with a mouse the blast preview follows the pointer; a finger first picks the point, then fires
+      if (pointerType === 'touch' && view.rocketHover !== q) { view.rocketHover = q; render(); return; }
+      fireRocket(q);
       return;
     }
     if (!view.options || busy) return;
@@ -874,6 +902,8 @@
       btn.classList.add('armed');
       armed = setTimeout(() => { armed = null; btn.innerHTML = label(); btn.classList.remove('armed'); }, 2500);
     });
+    // a language switch rewrites the label: disarm, so the next click asks again
+    I18N.onChange(() => { clearTimeout(armed); armed = null; btn.classList.remove('armed'); btn.innerHTML = label(); });
   }
   guarded($('btn-restart'), newGame);
   guarded($('btn-new'), showSetup);
@@ -919,6 +949,25 @@
 
   // ------------------------------------------------------------- language
 
+  let thumbsStale = false;
+
+  /**
+   * Key caps in the help text show what is printed on the player's keyboard
+   * (moves are bound to key positions: QWE/ASD/ZXC on QWERTY is QWE/ASD/YXC on
+   * a German keyboard).
+   */
+  let layout = null;
+  function updateKeyLabels() {
+    for (const k of document.querySelectorAll('kbd[data-code]')) {
+      const c = k.dataset.code;
+      const label = layout && layout.get(c);
+      k.textContent = label ? label.toUpperCase() : c === 'KeyZ' && I18N.lang === 'de' ? 'Y' : c.slice(3);
+    }
+  }
+  if (navigator.keyboard && navigator.keyboard.getLayoutMap) {
+    navigator.keyboard.getLayoutMap().then((m) => { layout = m; updateKeyLabels(); }, () => {});
+  }
+
   function updateLangButton() {
     const other = I18N.lang === 'de' ? 'en' : 'de';
     const b = $('btn-lang');
@@ -930,7 +979,12 @@
   $('btn-lang').addEventListener('click', () => I18N.setLang($('btn-lang').dataset.lang));
   I18N.onChange(() => {
     updateLangButton();
-    renderTrackList();
+    updateKeyLabels();
+    view.hover = null;
+    // previews can't be measured while the setup screen is hidden: redraw them when it's back
+    if ($('setup').hidden) thumbsStale = true;
+    else renderTrackList();
+    if (setupError) $('setup-error').textContent = t(setupError);
     renderPlayers();
     renderRules();
     renderPad();
@@ -942,6 +996,7 @@
 
   I18N.apply();
   updateLangButton();
+  updateKeyLabels();
   $('btn-fold').title = t('Hide the side panel (P)');
   renderTrackList();
   renderPlayers();

@@ -48,7 +48,7 @@ The solver models all of them, so the computer drivers, hints and par stay exact
 - **Slipstream:** end a move one or two squares right behind another car, at speed 2+, for a free +1 speed tow.
 - **Bumping:** you may land on another car. It's shoved one square onwards and gains that speed; you lose one.
   A car shoved off the track crashes.
-- **3 lives** (crash rule): a crash costs a life and a turn; a bump costs both cars a life.
+- **3 lives** (crash rule): a crash costs a life and two turns; a bump costs both cars a life.
 
 ## Item boxes (optional)
 
@@ -60,7 +60,7 @@ move with `U`:
 | --- | --- |
 | ⚡ Nitro | This move you can steer by up to 2 squares each way |
 | 🛢️ Oil drop | Leaves an oil slick where you are (12 rounds) |
-| 💣 Mine | Left where you are; any car that drives over it crashes (20 rounds) |
+| 💣 Mine | Left where you are; any car that drives over it, or passes within a square of it, crashes (20 rounds) |
 | 📡 Jammer | The nearest rival ahead (or behind) can't steer on their next move |
 | 🛡️ Shield | Passive: your next crash costs no turns or lives |
 | 🚀 Rocket | Fires along your direction of travel; pick a point within one square of its line to blow it up, and every car on that point or the 8 around it crashes |

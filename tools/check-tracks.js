@@ -5,6 +5,9 @@
  *   - separate parts of the track never touch (no shortcuts across the grass)
  *   - there are four start positions
  *   - the solver finds a way round, and how many moves a perfect lap takes
+ *   - all four start slots are equally far from the finish
+ *   - crashing on purpose (an instant stop) never makes a lap faster than par,
+ *     under any crash rule
  *
  * Usage: node tools/check-tracks.js [--svg <dir>]
  */
@@ -13,6 +16,7 @@ const fs = require('fs');
 const path = require('path');
 const E = require('../js/engine.js');
 const { TRACKS, DIFFICULTY } = require('../js/tracks.js');
+const { Game, CRASH_RULES } = require('../js/game.js');
 
 const svgDir = process.argv.includes('--svg') ? process.argv[process.argv.indexOf('--svg') + 1] : null;
 let failed = false;
@@ -29,6 +33,46 @@ function minGap(t) {
     }
   }
   return { gap: worst, where };
+}
+
+/**
+ * The fastest lap from pole that may crash on purpose: a crash costs the move
+ * plus the turns sat out, and the car starts again at rest (where the move
+ * began, or at a chasm's run-up line). Forward search with the game's own
+ * move rules; returns the fewest moves, for each crash rule that has a skip.
+ */
+function crashBrake(t, sol) {
+  const VM = 12, VD = 25, NV = VD * VD;
+  const g = new Game(t, sol, { players: [{ name: 'a', type: 'human' }] });
+  const p = g.players[0];
+  const rules = Object.entries(CRASH_RULES).filter(([, r]) => r.skip != null);
+  const best = Object.fromEntries(rules.map(([k]) => [k, Infinity]));
+  const F = new Int32Array(t.px.length * NV).fill(1 << 30);
+  const key = (x, y, vx, vy) => E.pointIndex(t, x, y) * NV + (vy + VM) * VD + (vx + VM);
+  const st = t.startGrid[0], s0 = key(st.x, st.y, 0, 0);
+  F[s0] = 0;
+  const buckets = [[s0]];
+  for (let d = 0; d < buckets.length && d <= sol.par; d++) {
+    for (const s of buckets[d] || []) {
+      if (F[s] !== d) continue;
+      const pi = (s / NV) | 0, rem = s - pi * NV;
+      const x = t.px[pi], y = t.py[pi], vy = ((rem / VD) | 0) - VM, vx = (rem % VD) - VM;
+      p.x = x; p.y = y; p.vx = vx; p.vy = vy;
+      for (const o of g.options(p)) {
+        if (o.locked) continue;
+        if (o.crash) {
+          const at = g._runUp({ x, y }, { x, y }, o.impact) || { x, y };
+          const rest = sol.final(at.x, at.y, 0, 0);
+          for (const [k, r] of rules) best[k] = Math.min(best[k], d + 1 + r.skip + rest);
+          continue;
+        }
+        if (E.crossLine(t.cps[0], x, y, o.x, o.y) || Math.abs(o.nvx) > VM || Math.abs(o.nvy) > VM) continue;
+        const nd = d + 1 + (o.surface === E.SURF.gravel ? E.GRAVEL_SKIP : 0), s2 = key(o.x, o.y, o.nvx, o.nvy);
+        if (nd < F[s2]) { F[s2] = nd; (buckets[nd] ||= []).push(s2); }
+      }
+    }
+  }
+  return best;
 }
 
 function svg(t, sol) {
@@ -82,12 +126,16 @@ for (const def of TRACKS) {
   if (sol.par === E.INF) problems.push('no way round the track');
   if (plainPar === E.INF) problems.push('no way round the track without features');
   for (const g of t.startGrid) if (t.surf[E.pointIndex(t, g.x, g.y)]) problems.push('a start position is on a track feature');
+  const crash = sol.par < E.INF ? crashBrake(t, sol) : {};
+  for (const [rule, moves] of Object.entries(crash)) {
+    if (moves < sol.par) problems.push(`crashing on purpose beats par under the ${rule} rule (${moves} < ${sol.par})`);
+  }
   if (problems.length) failed = true;
   console.log(
     `${problems.length ? 'FAIL' : 'ok  '} ${def.id.padEnd(11)} ${DIFFICULTY[def.difficulty].padEnd(7)} ` +
     `${t.W}x${t.H} len ${t.length.toFixed(0).padStart(3)} pts ${String(t.px.length).padStart(5)} ` +
     `par ${String(sol.par).padStart(3)}${plainPar != null ? ' (plain ' + plainPar + ')' : ''} gap ${g.gap === Infinity ? '-' : g.gap.toFixed(1)} ` +
-    `closure ${t.closureError.toFixed(2)} build ${t1 - t0}ms solve ${t2 - t1}ms`
+    `closure ${t.closureError.toFixed(2)} crash-brake ${Math.min(...Object.values(crash)) - sol.par >= 0 ? '+' : ''}${Math.min(...Object.values(crash)) - sol.par} build ${t1 - t0}ms solve ${t2 - t1}ms`
   );
   for (const p of problems) console.log('     - ' + p);
   if (svgDir) {

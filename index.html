@@ -100,7 +100,7 @@
             <p data-i18n="help.pick">Pick one of the nine dots around the
               <b>ghost point</b> (where your car goes if you keep your speed).</p>
             <p class="touch-help" data-i18n="help.touch">Tap a dot on the board, or an arrow here. Swipe the board to look around.</p>
-            <p class="keys" data-i18n="help.keys">Keys: the 3&times;3 block <kbd>Q</kbd><kbd>W</kbd><kbd>E</kbd> &hellip; <kbd>Z</kbd><kbd>X</kbd><kbd>C</kbd>
+            <p class="keys" data-i18n="help.keys">Keys: the 3&times;3 block <kbd data-code="KeyQ">Q</kbd><kbd data-code="KeyW">W</kbd><kbd data-code="KeyE">E</kbd> &hellip; <kbd data-code="KeyZ">Z</kbd><kbd data-code="KeyX">X</kbd><kbd data-code="KeyC">C</kbd>
               or the number pad. <kbd>H</kbd> hint, <kbd>P</kbd> hide this panel.</p>
           </div>
         </div>
@@ -126,7 +126,7 @@
 
   <!-- ============================== DIALOGS ============================== -->
   <dialog id="dlg-results" class="dialog">
-    <h2 id="results-title" data-i18n="res.title">Results</h2>
+    <h2 id="results-title">Results</h2>
     <p id="results-sub" class="sub"></p>
     <table class="results">
       <thead><tr><th>#</th><th data-i18n="res.driver">Driver</th><th data-i18n="res.time">Time</th><th data-i18n="res.crashes">Crashes</th></tr></thead>
@@ -174,7 +174,7 @@
     <ul class="legend">
       <li data-i18n="leg.tow"><span class="sw sw-tow"></span><b>Slipstream:</b> end your move one or two squares right behind another car, at speed 2 or more, and you're towed: +1 speed in your direction.</li>
       <li data-i18n="leg.bump"><span class="sw sw-bump"></span><b>Bumping:</b> you may land on another car. It's shoved one square on and gains that speed; you lose one. Shoved off the track counts as a crash.</li>
-      <li data-i18n="leg.lives"><span class="sw sw-heart"></span><b>3 lives</b> (a crash rule): a crash costs a life and a turn; a bump costs <em>both</em> cars a life. Lose all three and you're out.</li>
+      <li data-i18n="leg.lives"><span class="sw sw-heart"></span><b>3 lives</b> (a crash rule): a crash costs a life and two turns; a bump costs <em>both</em> cars a life. Lose all three and you're out.</li>
     </ul>
     </details>
     <details class="rules-extra">
@@ -183,7 +183,7 @@
     <ul class="legend">
       <li data-i18n="leg.nitro"><span class="ico">⚡</span><b>Nitro:</b> this move you can steer by up to 2 squares each way.</li>
       <li data-i18n="leg.oildrop"><span class="ico">🛢️</span><b>Oil drop:</b> leaves a slick where you are, for 12 rounds.</li>
-      <li data-i18n="leg.mine"><span class="ico">💣</span><b>Mine:</b> left where you are. Any car that drives over it crashes.</li>
+      <li data-i18n="leg.mine"><span class="ico">💣</span><b>Mine:</b> left where you are. Any car that drives over it, or passes within a square of it (the red circle), crashes.</li>
       <li data-i18n="leg.jammer"><span class="ico">📡</span><b>Jammer:</b> the nearest rival ahead (or behind) can't steer on their next move.</li>
       <li data-i18n="leg.shield"><span class="ico">🛡️</span><b>Shield:</b> works by itself: your next crash costs you no turns or lives.</li>
       <li data-i18n="leg.rocket"><span class="ico">🚀</span><b>Rocket:</b> fires along your direction of travel (so you must be moving) until it would leave the track.

@@ -47,27 +47,29 @@
   const E = root.RTEngine || require('./engine.js');
 
   const CRASH_RULES = {
-    // Penalties are big enough that hitting the wall is never a useful way to
-    // brake (checked with an exhaustive search over every track).
+    // Penalties are big enough that hitting the wall is never a faster way to
+    // brake than braking: tools/check-tracks.js searches every track for the
+    // fastest race that uses crashes and checks that it never beats par.
     soft: { label: 'Miss 2 turns', skip: 2, back: true },
     hard: { label: 'Miss 4 turns', skip: 4, back: true },
     out: { label: 'Out of the race', out: true },
-    damage: { label: '3 lives (lose one per crash or bump)', skip: 1, back: true, damage: true },
+    damage: { label: '3 lives (lose one per crash or bump)', skip: 2, back: true, damage: true },
   };
   const LIVES = 3;
 
   const ITEMS = {
     nitro: { label: 'Nitro', weight: 3, help: 'Steer by up to 2 squares this move.' },
     oil: { label: 'Oil drop', weight: 2, help: 'Leave an oil slick where you are.' },
-    mine: { label: 'Mine', weight: 2, help: 'Leave a mine where you are. Driving over it is a crash.' },
+    mine: { label: 'Mine', weight: 2, help: 'Leave a mine where you are. Driving over it, or within a square of it, is a crash.' },
     jammer: { label: 'Jammer', weight: 1, help: 'The nearest rival can\'t steer on their next move.' },
     shield: { label: 'Shield', weight: 2, help: 'Works by itself: your next crash costs you nothing.' },
-    rocket: { label: 'Rocket', weight: 2, help: 'Fire it along your direction of travel and pick where it blows up: every car on that point or next to it crashes.' },
+    rocket: { label: 'Rocket', weight: 1, help: 'Fire it along your direction of travel and pick where it blows up: every car on that point or next to it crashes.' },
   };
   const ROCKET_RANGE = 30;   // squares, at most
   const BOX_RESPAWN = 3;     // rounds until a box is back
   const OIL_ROUNDS = 12;     // how long a dropped slick lasts
   const MINE_ROUNDS = 20;
+  const MINE_R = 1;          // a move passing this close sets a mine off
 
   // --------------------------------------------------------------- hazards
 
@@ -310,7 +312,7 @@
           }
           if (o.bump && o.cost < BIG.doomed) {
             if (CRASH_RULES[this.crashRule].damage) o.cost += p.lives <= 1 ? BIG.doomed : o.bump.off ? 0 : 3;
-            else o.cost -= o.bump.off ? 3 : 0.5;
+            else if (o.bump.off) o.cost -= 1.5; // worth a little of its own race to put a rival out of it
           }
           if (this.hazards.length && !o.crash && !o.finishes && o.cost < BIG.doomed) {
             if (this._hitBetween(x, y, this.round) || !this._canEscape(x, y, lv.vx, lv.vy, this.round + 1, 3, table)) {
@@ -411,7 +413,9 @@
         if (opt.tow) ev.tow = opt.tow;
         if (opt.bump) ev.bump = this._shove(p, opt.bump);
       } else {
-        const land = this._landing(this._runUp(rule.back ? from : impact, from, impact) || (rule.back ? from : impact), p);
+        const base = rule.back ? from : impact;
+        const runUp = this._runUp(base, from, impact);
+        const land = this._landing(runUp || base, p, runUp || from);
         p.x = land.x; p.y = land.y; p.vx = 0; p.vy = 0;
         p.trail.push({ x: land.x, y: land.y, impact: { x: impact.x, y: impact.y } });
         this._penalize(p, ev);
@@ -453,17 +457,24 @@
         const impact = b.impact || E.exitPoint(t, car.x, car.y, b.x, b.y);
         if (b.mine) { res.mine = b.mine; this.mines = this.mines.filter((m) => m !== b.mine); }
         if (b.hazard) res.into = { train: 'train 🚂', boulder: 'boulder 🪨', sheep: 'sheep 🐑' }[b.hazard];
-        const land = this._landing(this._runUp(impact, car, impact) || impact, car);
+        const runUp = this._runUp(impact, car, impact);
+        const land = this._landing(runUp || impact, car, runUp || res.from);
         car.x = land.x; car.y = land.y; car.vx = 0; car.vy = 0;
         car.trail.push({ x: land.x, y: land.y, impact });
         this._penalize(car, res);
       } else {
         // the shove can carry the car over a checkpoint (or the finish line): count it
+        // (its time: after the moves it has made, never before them)
         res.laps = [];
-        this._checkpoints(car, car.x, car.y, b.x, b.y, res);
-        car.x = b.x; car.y = b.y; car.vx += b.dx; car.vy += b.dy;
+        this._checkpoints(car, car.x, car.y, b.x, b.y, res, car.turns);
+        car.x = b.x; car.y = b.y;
+        // where it lands acts on it like on a driven car: gravel stops it, a boost pad pushes
+        const lv = E.landVelocity(t, b.x, b.y, car.vx + b.dx, car.vy + b.dy);
+        car.vx = lv.vx; car.vy = lv.vy;
+        res.surface = E.surfaceAt(t, b.x, b.y);
+        if (res.surface === E.SURF.gravel && !car.finished) car.skip = Math.max(car.skip, E.GRAVEL_SKIP);
         car.trail.push({ x: b.x, y: b.y });
-        if (CRASH_RULES[this.crashRule].damage && --car.lives <= 0) { car.dnf = true; res.dnf = true; }
+        if (CRASH_RULES[this.crashRule].damage && !car.finished && --car.lives <= 0) { car.dnf = true; res.dnf = true; }
       }
       if (CRASH_RULES[this.crashRule].damage && !p.finished && --p.lives <= 0) { p.dnf = true; res.selfOut = true; }
       res.to = { x: car.x, y: car.y };
@@ -471,7 +482,8 @@
       return res;
     }
 
-    _checkpoints(p, ax, ay, bx, by, ev) {
+    /** Count the lines p crosses from a to b; `base` + the crossing fraction is the finish time. */
+    _checkpoints(p, ax, ay, bx, by, ev, base = p.turns - 1) {
       const cps = this.track.cps;
       let lastT = -1;
       for (let guard = 0; guard < cps.length && !p.finished; guard++) {
@@ -483,7 +495,7 @@
           ev.laps.push(p.lap);
           if (p.lap >= this.laps) {
             p.finished = true;
-            p.finishTime = p.turns - 1 + c.t;
+            p.finishTime = base + c.t;
             ev.finished = true;
           }
         }
@@ -491,22 +503,26 @@
       }
     }
 
-    /** Nearest free grid point on the same stretch of track as the impact point. */
     /** Can car p be put down on grid point (x,y)? */
     _freeSpot(x, y, p) {
       return E.isOnTrack(this.track, x, y) && !this.occupied(x, y, p) &&
         !(this.hazards.length && this._blockedAt(x, y, this.round)) &&
-        !this.activeMines().some((m) => Math.hypot(m.x - x, m.y - y) < 0.5);
+        !this.activeMines().some((m) => Math.hypot(m.x - x, m.y - y) <= MINE_R + 1e-9);
     }
 
     /** Nearest free grid point on the same stretch of track as the impact point (null if none close). */
-    _landingSpot(impact, p) {
+    /**
+     * Nearest free grid point on the same stretch of track as the impact point
+     * (null if none close), not across a checkpoint line from `orig`.
+     */
+    _landingSpot(impact, p, orig = impact) {
       const t = this.track;
       let best = null, bd = Infinity;
       const R = 4;
       for (let y = Math.floor(impact.y) - R; y <= Math.ceil(impact.y) + R; y++) {
         for (let x = Math.floor(impact.x) - R; x <= Math.ceil(impact.x) + R; x++) {
           if (!this._freeSpot(x, y, p)) continue;
+          if (t.cps.some((c) => E.crossLine(c, orig.x, orig.y, x, y))) continue;
           const d = Math.hypot(x - impact.x, y - impact.y);
           if (d < bd && E.segOK(t, impact.x, impact.y, x, y)) { bd = d; best = { x, y }; }
         }
@@ -524,8 +540,13 @@
       const t = this.track;
       const l = Math.hypot(impact.x - a.x, impact.y - a.y);
       if (!l) return null;
-      const probe = { x: impact.x + (impact.x - a.x) / l * 0.3, y: impact.y + (impact.y - a.y) / l * 0.3 };
-      if (!E.chasmAt(t, probe.x, probe.y)) return null;
+      // the impact point itself (a jump that lands in the water) or just past it
+      let probe = null;
+      for (const k of [0, 0.3, 0.6]) {
+        const q = { x: impact.x + (impact.x - a.x) / l * k, y: impact.y + (impact.y - a.y) / l * k };
+        if (E.chasmAt(t, q.x, q.y)) { probe = q; break; }
+      }
+      if (!probe) return null;
       let f = null, fd = Infinity;
       for (const g of t.features) {
         if (g.type !== 'chasm' || !g.runUp) continue;
@@ -537,8 +558,9 @@
       return ahead <= f.runUp.back + 0.5 ? { x: f.runUp.x, y: f.runUp.y } : null;
     }
 
-    _landing(impact, p) {
-      return this._landingSpot(impact, p) || { x: p.x, y: p.y };
+    /** Where to put car p down near `impact`; `orig` is where it was, so it isn't carried over a line. */
+    _landing(impact, p, orig = impact) {
+      return this._landingSpot(impact, p, orig) || { x: p.x, y: p.y };
     }
 
     // ------------------------------------------------------------ items
@@ -570,9 +592,11 @@
     _mineOn(ax, ay, bx, by) {
       let best = null;
       for (const m of this.activeMines()) {
-        if (Math.hypot(m.x - ax, m.y - ay) < 0.5) continue; // driving off a mine you sit on is safe
+        const start = Math.hypot(m.x - ax, m.y - ay);
+        if (start < 0.5) continue; // driving off a mine you sit on (your own, just dropped) is safe
         const r = distToSeg(m.x, m.y, ax, ay, bx, by);
-        if (r.d <= 0.5 && (!best || r.t < best.t)) best = { m, t: r.t, at: { x: ax + (bx - ax) * r.t, y: ay + (by - ay) * r.t } };
+        // it goes off when a move comes within MINE_R of it; driving away from right next to it is safe
+        if (r.d <= MINE_R + 1e-9 && r.d < start - 1e-9 && (!best || r.t < best.t)) best = { m, t: r.t, at: { x: ax + (bx - ax) * r.t, y: ay + (by - ay) * r.t } };
       }
       return best;
     }
@@ -581,9 +605,13 @@
       for (const box of this.boxes) {
         if (p.item || !this.boxActive(box)) continue;
         if (distToSeg(box.x, box.y, a.x, a.y, b.x, b.y).d > 0.55) continue;
-        let r = this.rng() * Object.values(ITEMS).reduce((s, it) => s + it.weight, 0);
-        let item = 'nitro';
-        for (const [k, it] of Object.entries(ITEMS)) { r -= it.weight; if (r <= 0) { item = k; break; } }
+        // the leader has nobody to fire a rocket at
+        const lead = this.standings()[0] === p;
+        const pool = Object.entries(ITEMS).filter(([k, it]) => it.weight > 0 && !(lead && k === 'rocket'));
+        if (!pool.length) continue;
+        let r = this.rng() * pool.reduce((s, [, it]) => s + it.weight, 0);
+        let item = pool[0][0];
+        for (const [k, it] of pool) { r -= it.weight; if (r <= 0) { item = k; break; } }
         p.item = item;
         box.back = this.round + BOX_RESPAWN;
         ev.pickup = item;
@@ -850,7 +878,7 @@
         const ev = { player: p, hazard: h.type, between: true, from: { x: p.x, y: p.y } };
         const land = this._nearestFree(p.x, p.y, p);
         ev.laps = [];
-        this._checkpoints(p, p.x, p.y, land.x, land.y, ev);
+        this._checkpoints(p, p.x, p.y, land.x, land.y, ev, p.turns);
         p.x = land.x; p.y = land.y; p.vx = 0; p.vy = 0;
         p.trail.push({ x: land.x, y: land.y, impact: ev.from });
         this._penalize(p, ev);
@@ -875,14 +903,18 @@
 
     /** The order in which the players move this round (indices). */
     _order() {
-      const n = this.players.length, idx = this.players.map((p, i) => i);
+      const idx = this.players.map((p, i) => i);
       if (this.orderRule === 'fixed') return idx;
       if (this.orderRule === 'behind') {
         // the car furthest back moves first
         return idx.sort((a, b) => this.progress(this.players[a]) - this.progress(this.players[b]) || a - b);
       }
-      const k = (this.round - 1) % n;
-      return idx.slice(k).concat(idx.slice(0, k));
+      // rotate over the cars still racing, so moving first stays fair once some are out
+      const act = idx.filter((i) => this.isActive(this.players[i]));
+      const rest = idx.filter((i) => !this.isActive(this.players[i]));
+      if (!act.length) return idx;
+      const k = (this.round - 1) % act.length;
+      return act.slice(k).concat(act.slice(0, k), rest);
     }
 
     /** How far round the race a player is, for live standings. */

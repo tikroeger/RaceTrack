@@ -734,6 +734,12 @@
       for (const m of game.mines) {
         if (m.until <= game.round) continue;
         ctx.globalAlpha = m.from > game.round ? 0.45 : 1;
+        // blast zone: a move passing within it sets the mine off
+        ctx.beginPath(); ctx.arc(m.x, m.y, 1, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(214, 40, 40, 0.1)'; ctx.fill();
+        ctx.setLineDash([3 * px, 3 * px]);
+        ctx.strokeStyle = 'rgba(214, 40, 40, 0.55)'; ctx.lineWidth = 1.5 * px; ctx.stroke();
+        ctx.setLineDash([]);
         ctx.strokeStyle = '#2b2a33';
         ctx.lineWidth = 2 * px;
         for (let i = 0; i < 8; i++) {
