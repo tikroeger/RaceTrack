@@ -54,6 +54,10 @@
               <option value="2" data-i18n="aids.2">Also mark moves you can't recover from</option>
             </select>
           </label>
+          <div class="field">
+            <label class="check"><input type="checkbox" id="opt-numbers">
+              <span data-i18n="opt.numbers"><b>Number the move choices</b><small>Puts 1 to 9 by the nine dots, laid out like a number pad (5 keeps your speed), so everyone can call out a move. The number keys pick them too.</small></span></label>
+          </div>
           <div class="field" id="rotate-field" hidden>
             <label class="check"><input type="checkbox" id="opt-rotate">
               <span data-i18n="opt.rotate"><b>Take turns moving first</b><small>With two cars, whoever moves first gets the free line. Swapping every round evens that out, so each car sometimes moves twice in a row.</small></span></label>
@@ -87,6 +91,7 @@
       <div class="board-wrap">
         <div class="board"><canvas id="board" aria-label="Race track" data-i18n-attr="aria-label:board.aria"></canvas></div>
         <div id="mini-banner" class="mini-banner" aria-live="polite"></div>
+        <button type="button" class="btn mini-use" id="btn-use-mini" hidden><span id="btn-use-mini-icon"></span> <span id="btn-use-mini-label">Use</span> <kbd>U</kbd></button>
         <button type="button" id="btn-fold" class="fold-btn" aria-controls="race-side" aria-expanded="true"
           title="Hide the side panel (P)">&#x276F;</button>
       </div>

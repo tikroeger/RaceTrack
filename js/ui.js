@@ -7,7 +7,7 @@
   const { TRACKS, DIFFICULTY } = window.RTTracks;
   const { Game, CRASH_RULES, ITEMS } = window.RTGame;
   const ITEM_ICONS = { nitro: '⚡', oil: '🛢️', mine: '💣', jammer: '📡', shield: '🛡️', rocket: '🚀' };
-  const { Renderer, drawThumb } = window.RTRender;
+  const { Renderer, drawThumb, moveLabel } = window.RTRender;
   const I18N = window.RTI18N;
   const t = I18N.t;
   /** Singular or plural, e.g. plural(n, '1 lap', '{n} laps'). */
@@ -31,6 +31,10 @@
     Numpad7: [-1, -1], Numpad8: [0, -1], Numpad9: [1, -1],
     Numpad4: [-1, 0], Numpad5: [0, 0], Numpad6: [1, 0],
     Numpad1: [-1, 1], Numpad2: [0, 1], Numpad3: [1, 1],
+    // the digit row works like the number pad, matching the move numbers
+    Digit7: [-1, -1], Digit8: [0, -1], Digit9: [1, -1],
+    Digit4: [-1, 0], Digit5: [0, 0], Digit6: [1, 0],
+    Digit1: [-1, 1], Digit2: [0, 1], Digit3: [1, 1],
   };
 
   const $ = (id) => document.getElementById(id);
@@ -59,6 +63,7 @@
     items: false,
     hazards: true,
     rotateTwo: true,
+    moveNumbers: false,
     panelFolded: false,
     players: [
       { name: 'Player 1', type: 'human' },
@@ -75,7 +80,7 @@
     s.laps = [1, 2, 3].includes(Number(s.laps)) ? Number(s.laps) : defaults.laps;
     if (!Object.prototype.hasOwnProperty.call(CRASH_RULES, s.crashRule)) s.crashRule = defaults.crashRule;
     s.assist = [0, 1, 2].includes(Number(s.assist)) ? Number(s.assist) : defaults.assist;
-    for (const k of ['features', 'slipstream', 'bumping', 'items', 'hazards', 'rotateTwo', 'panelFolded']) s[k] = typeof s[k] === 'boolean' ? s[k] : defaults[k];
+    for (const k of ['features', 'slipstream', 'bumping', 'items', 'hazards', 'rotateTwo', 'moveNumbers', 'panelFolded']) s[k] = typeof s[k] === 'boolean' ? s[k] : defaults[k];
     const players = Array.isArray(s.players) && s.players.length === 4 ? s.players : defaults.players;
     s.players = players.map((p, i) => ({
       name: p && p.name != null ? String(p.name).slice(0, 16) : defaults.players[i].name,
@@ -232,6 +237,7 @@
     $('opt-items').checked = settings.items;
     $('opt-hazards').checked = settings.hazards;
     $('opt-rotate').checked = settings.rotateTwo;
+    $('opt-numbers').checked = settings.moveNumbers;
   }
 
   function saveSettings() { store.set('settings', settings); }
@@ -258,6 +264,11 @@
     updateTrackSelection();
   });
   $('opt-rotate').addEventListener('change', (e) => { settings.rotateTwo = e.target.checked; saveSettings(); });
+  $('opt-numbers').addEventListener('change', (e) => {
+    settings.moveNumbers = e.target.checked;
+    view.numbers = settings.moveNumbers;
+    saveSettings();
+  });
   for (const k of ['slipstream', 'bumping', 'items']) {
     $('opt-' + k).addEventListener('change', (e) => { settings[k] = e.target.checked; saveSettings(); });
   }
@@ -275,7 +286,7 @@
   let entrants = [];
   let timer = null;
   let busy = false;
-  const view = { game: null, options: null, hover: null, hint: null, anim: null, assist: settings.assist };
+  const view = { game: null, options: null, hover: null, hint: null, anim: null, assist: settings.assist, numbers: settings.moveNumbers };
 
   let setupError = '';
 
@@ -315,6 +326,7 @@
     view.rocket = null;
     view.rocketHover = null;
     view.assist = settings.assist;
+    view.numbers = settings.moveNumbers;
     $('log').innerHTML = '';
     $('setup').hidden = true;
     $('race').hidden = false;
@@ -710,7 +722,8 @@
   }
 
   function updateItemSlot() {
-    if (!game.items) return;
+    const mini = $('btn-use-mini');
+    if (!game.items) { mini.hidden = true; return; }
     const p = game.player;
     const slot = $('item-slot');
     const it = p.item ? ITEMS[p.item] : null;
@@ -727,6 +740,12 @@
       $('item-help').textContent = p.vx || p.vy ? t('Nothing to aim at: the track ends right in front of you.') : t('Fires along your direction of travel, so get moving first.');
     }
     if (aiming() && pointerType === 'touch') $('item-help').textContent = t('Tap a highlighted point to see the blast, tap it again to fire.');
+    // the same button on the board, for when the side panel is folded away
+    mini.hidden = $('btn-use').hidden || !human;
+    mini.disabled = $('btn-use').disabled;
+    $('btn-use-mini-icon').textContent = it ? ITEM_ICONS[p.item] : '';
+    $('btn-use-mini-label').textContent = aiming() ? t('Cancel') : t(it ? it.label : 'Use');
+    mini.title = $('item-help').textContent;
   }
 
   function renderPad() {
@@ -737,6 +756,10 @@
         const b = document.createElement('button');
         b.type = 'button';
         b.textContent = ARROWS[ax + ',' + ay];
+        const num = document.createElement('span');
+        num.className = 'pad-num';
+        num.textContent = moveLabel(ax, ay);
+        b.appendChild(num);
         b.dataset.ax = ax;
         b.dataset.ay = ay;
         b.setAttribute('aria-label', ax === 0 && ay === 0 ? t('Keep speed') : t('Steer {a}', { a: ARROWS[ax + ',' + ay] }));
@@ -756,6 +779,7 @@
   }
 
   function updatePad() {
+    $('pad').classList.toggle('numbered', !!view.numbers);
     for (const b of $('pad').children) {
       const o = findOption(Number(b.dataset.ax), Number(b.dataset.ay));
       b.disabled = !o || busy || o.occupied || o.locked;
@@ -889,6 +913,7 @@
   $('btn-fold').addEventListener('click', () => setFolded(!settings.panelFolded));
   $('btn-hint').addEventListener('click', showHint);
   $('btn-use').addEventListener('click', useItem);
+  $('btn-use-mini').addEventListener('click', useItem);
   /**
    * Restart and New race throw a race away: while a human is still racing,
    * the first click only arms the button ("Sure?") for a few seconds.

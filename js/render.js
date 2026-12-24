@@ -447,6 +447,15 @@
     ctx.restore();
   }
 
+  /**
+   * The number of a move choice (ax, ay in -1..1; nitro doubles the step but
+   * keeps the nine choices), laid out like a number pad: 7 8 9 on top,
+   * 5 keeps the speed, 1 2 3 at the bottom.
+   */
+  function moveLabel(ax, ay) {
+    return String((1 - ay) * 3 + ax + 2);
+  }
+
   class Renderer {
     constructor(canvas) {
       this.canvas = canvas;
@@ -561,6 +570,27 @@
       else if (view.options && !anim && !game.over) this.drawOptions(cur, view, px);
       if (view.blast) this.drawBlast(view.blast, px);
 
+    }
+
+    /** Numbers by the move choices, so others can call out a move (big enough to read across a room). */
+    drawLabels(view, px) {
+      const ctx = this.ctx;
+      const size = Math.min(0.62, Math.max(0.5, 12 * this.dpr * px));
+      ctx.font = `800 ${size}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      for (const o of view.options) {
+        if (o.locked || o.occupied) continue;
+        const label = moveLabel(o.ax, o.ay);
+        // top right of the dot; a bump target has its burst there, so top left
+        const lx = o.bump ? o.x - 0.62 : o.x + 0.36, ly = o.y - (o.bump ? 0.62 : 0.38);
+        ctx.lineWidth = 3.5 * this.dpr * px;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+        ctx.strokeText(label, lx, ly);
+        ctx.fillStyle = o.crash && view.assist >= 1 ? COLORS.crash : COLORS.ink;
+        ctx.fillText(label, lx, ly);
+      }
     }
 
     /** Moving hazards: warnings under the trails (top = false), the things themselves above them. */
@@ -949,6 +979,8 @@
         ctx.stroke();
       }
 
+      if (view.numbers) this.drawLabels(view, px);
+
       if (view.hint) {
         const h = view.hint;
         ctx.strokeStyle = '#0a9396';
@@ -962,5 +994,5 @@
     }
   }
 
-  root.RTRender = { Renderer, drawThumb, COLORS };
+  root.RTRender = { Renderer, drawThumb, COLORS, moveLabel };
 })(window);

@@ -60,6 +60,7 @@
     'rules.park': '<b>Nicht auf anderen Autos parken.</b> Du darfst deinen Zug nicht auf einem Punkt beenden, auf dem ein anderes Auto steht. <em>Durch</em> eins hindurchfahren ist erlaubt.',
     'rules.win': '<b>Gewinnen.</b> Fahr in Pfeilrichtung um die Strecke und über die Ziellinie. Die wenigsten Züge gewinnen. Kommen zwei Autos in derselben Spielrunde ins Ziel, gewinnt das Auto, das die Linie in seinem Zug früher überquert hat. Eine Zeit wie <i>31,4</i> heißt also: Die Linie wurde nach 40&nbsp;% von Zug 32 überquert.',
     'rules.fair': '<b>Fairer Start.</b> Die Startplätze werden ausgelost, und wer zuerst zieht, wechselt jede Spielrunde. Denn wer zuerst zieht, hat freie Bahn. (Bei zwei Autos lässt sich das in den Rennregeln abschalten: Dann zieht ihr einfach abwechselnd.)',
+    'opt.numbers': '<b>Züge nummerieren</b><small>Schreibt 1 bis 9 an die neun Punkte, angeordnet wie ein Ziffernblock (5 behält das Tempo), damit alle ihren Zug ansagen können. Die Zifferntasten wählen sie auch.</small>',
     'opt.rotate': '<b>Abwechselnd zuerst ziehen</b><small>Bei zwei Autos hat freie Bahn, wer zuerst zieht. Ein Wechsel in jeder Spielrunde gleicht das aus, deshalb zieht jedes Auto manchmal zweimal hintereinander.</small>',
     'rules.extras': 'Extras: jedes lässt sich in den Rennregeln ein- oder ausschalten.',
     'sum.features': '<b>Streckenelemente</b> <small>Öl, Eis, Kies, Boosts, Sprünge</small>',

@@ -5,6 +5,7 @@ track drawn on squared paper, where all that matters is momentum.
 
 - **1–4 players**: any mix of humans (hot-seat on one device) and computer drivers
 - **English and German**: the page starts in the language the browser asks for, and the button in the header switches
+- **Party mode on a big screen**: an option numbers the nine move choices like a number pad, so everyone can call out a move and one person taps it (the number keys work too). With the side panel folded away, the item button stays on the board
 - **Computer drivers** at three levels. *Hard* drives the mathematically fastest line.
 - **14 tracks** from Easy to Expert, 1–3 laps, with a par (perfect-lap move count) and a local best time for each
 - **Scenery** for each track: parkland, forest, snow, desert, farmland, a harbour and rivers, with kerbs on the corners. It is only decoration and never on the road
