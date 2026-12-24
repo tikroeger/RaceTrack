@@ -307,8 +307,9 @@ main { flex: 1 0 auto; display: flex; flex-direction: column; }
 .board.pan #board { margin: 0 auto; }
 
 /* folding the side panel away */
-#race.folded { grid-template-columns: minmax(0, 1fr); height: calc(100vh - 66px); padding-bottom: 10px; }
-body.board-only .foot { display: none; }
+/* folded: only the board, no header or footer either */
+#race.folded { grid-template-columns: minmax(0, 1fr); height: 100vh; padding: 10px; }
+body.board-only .foot, body.board-only .topbar { display: none; }
 #race.folded .race-side { display: none; }
 .fold-btn {
   position: absolute;
@@ -548,7 +549,7 @@ kbd {
   }
   .start-bar .btn.big { max-width: 560px; margin: 0 auto; display: block; }
   #race { grid-template-columns: 1fr; grid-template-rows: auto; height: auto; }
-  #race.folded .board-wrap { height: calc(100vh - 130px) !important; }
+  #race.folded .board-wrap { height: calc(100vh - 20px) !important; }
   .board-wrap { height: 62vh; }
   .race-side { overflow: visible; }
   .log { max-height: 200px; }
