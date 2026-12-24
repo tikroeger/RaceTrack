@@ -264,18 +264,24 @@
     const px = 1 / scale; // one pixel in grid units
     const setT = (c) => c.setTransform(scale, 0, 0, scale, ox, oy);
 
+    // the part of the board in view, in grid units (the canvas may be bigger than the track)
+    const view = { x0: -ox / scale, y0: -oy / scale, x1: (w - ox) / scale, y1: (h - oy) / scale };
+    const S = root.RTScenery;
+    const th = S ? S.theme(t) : { ground: COLORS.grass, hatch: COLORS.hatch };
+    const ring = (opts.thumb ? 2.5 : 3.2) * px; // the road's edge line, each side
+
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = COLORS.paper;
     ctx.fillRect(0, 0, w, h);
     setT(ctx);
 
-    // Grass: everything that is not track, with a light hatching.
+    // Ground: everything that is not track, with a light hatching and the scenery's fields and water.
     const grass = layer(w, h);
     const g = grass.getContext('2d');
-    g.fillStyle = COLORS.grass;
+    g.fillStyle = th.ground;
     g.fillRect(0, 0, w, h);
     if (!opts.thumb) {
-      g.strokeStyle = COLORS.hatch;
+      g.strokeStyle = th.hatch;
       g.lineWidth = 1;
       const step = Math.max(6, scale * 0.7);
       g.beginPath();
@@ -283,6 +289,7 @@
       g.stroke();
     }
     setT(g);
+    const lay = S ? S.drawGround(g, t, view, th, px, opts.thumb) : null;
     g.globalCompositeOperation = 'destination-out';
     g.strokeStyle = '#000';
     strokeTrack(g, t, 0);
@@ -294,8 +301,9 @@
       ctx.lineWidth = px;
       ctx.strokeStyle = COLORS.grid;
       ctx.beginPath();
-      for (let x = 0; x <= t.W; x++) { ctx.moveTo(x, -1); ctx.lineTo(x, t.H + 1); }
-      for (let y = 0; y <= t.H; y++) { ctx.moveTo(-1, y); ctx.lineTo(t.W + 1, y); }
+      const gx0 = Math.floor(view.x0), gx1 = Math.ceil(view.x1), gy0 = Math.floor(view.y0), gy1 = Math.ceil(view.y1);
+      for (let x = gx0; x <= gx1; x++) { ctx.moveTo(x, gy0); ctx.lineTo(x, gy1); }
+      for (let y = gy0; y <= gy1; y++) { ctx.moveTo(gx0, y); ctx.lineTo(gx1, y); }
       ctx.stroke();
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -303,14 +311,29 @@
     ctx.drawImage(grass, 0, 0);
     ctx.globalAlpha = 1;
 
-    // Kerb line: a ring just outside the track.
+    // Scenery and kerbs: never on the road or its edge line.
+    if (S && !opts.thumb) {
+      const sc = layer(w, h);
+      const s = sc.getContext('2d');
+      setT(s);
+      S.drawObjects(s, t, view, th, lay, px);
+      S.drawKerbs(s, t, px, ring);
+      s.globalCompositeOperation = 'destination-out';
+      s.strokeStyle = '#000';
+      strokeTrack(s, t, ring * 2);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(sc, 0, 0);
+    }
+
+    // Edge line: a ring just outside the track.
     const border = layer(w, h);
     const b = border.getContext('2d');
     setT(b);
     b.strokeStyle = COLORS.ink;
-    strokeTrack(b, t, (opts.thumb ? 2.5 : 3.2) * px * 2);
+    strokeTrack(b, t, ring * 2);
     b.globalCompositeOperation = 'destination-out';
     strokeTrack(b, t, 0);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(border, 0, 0);
 
     setT(ctx);
@@ -448,7 +471,10 @@
       const cw = parent.clientWidth, ch = parent.clientHeight;
       // minCell (set on small screens) keeps the dots big enough to tap; the board then pans.
       const cell = Math.max(4, this.minCell || 0, Math.min(cw / t.W, ch / t.H));
-      const w = Math.floor(t.W * cell), h = Math.floor(t.H * cell);
+      // the canvas fills its frame: the track sits in the middle, scenery all round
+      const w = Math.floor(Math.max(cw, t.W * cell)), h = Math.floor(Math.max(ch, t.H * cell));
+      this.ox = Math.round((w - t.W * cell) / 2);
+      this.oy = Math.round((h - t.H * cell) / 2);
       this.canvas.style.width = w + 'px';
       this.canvas.style.height = h + 'px';
       const big = w * h * dpr * dpr > 16e6;
@@ -460,12 +486,12 @@
       this.cell = cell;
       this.scale = cell * dpr;
       this.board = layer(this.canvas.width, this.canvas.height);
-      drawBoard(this.board, t, this.scale, 0, 0);
+      drawBoard(this.board, t, this.scale, this.ox * dpr, this.oy * dpr);
     }
 
     /** Grid point under a mouse position (CSS pixels relative to the canvas). */
     toGrid(mx, my) {
-      return { x: mx / this.cell, y: my / this.cell };
+      return { x: (mx - this.ox) / this.cell, y: (my - this.oy) / this.cell };
     }
 
     /**
@@ -477,7 +503,7 @@
       const px = 1 / this.scale;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(this.board, 0, 0);
-      ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
+      ctx.setTransform(this.scale, 0, 0, this.scale, this.ox * this.dpr, this.oy * this.dpr);
       const game = view.game;
       if (!game) return;
       const anim = view.anim;

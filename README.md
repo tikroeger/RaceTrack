@@ -7,6 +7,7 @@ track drawn on squared paper, where all that matters is momentum.
 - **English and German**: the page starts in the language the browser asks for, and the button in the header switches
 - **Computer drivers** at three levels. *Hard* drives the mathematically fastest line.
 - **14 tracks** from Easy to Expert, 1–3 laps, with a par (perfect-lap move count) and a local best time for each
+- **Scenery** for each track: parkland, forest, snow, desert, farmland, a harbour and rivers, with kerbs on the corners. It is only decoration and never on the road
 - Optional **track features**: oil, ice, gravel traps, boost pads, tyre stacks and a broken bridge to jump
 - Optional **car contact**: slipstream tows, bumping other cars, and a 3-lives crash rule
 - Optional **item boxes**: nitro, oil drops, mines, jammers, shields and rockets, on every track
@@ -105,6 +106,7 @@ To publish it with GitHub Pages: *Settings → Pages → Deploy from a branch �
 | `js/engine.js` | Builds track geometry, checks moves, and the solver |
 | `js/game.js` | Rules, turns, crashes, laps and computer drivers (no DOM) |
 | `js/render.js` | Canvas drawing |
+| `js/scenery.js` | The ground, kerbs and doodled scenery around the road, themed per track |
 | `js/ui.js` | Screens, input and the turn loop |
 | `js/i18n.js` | Languages: the German text, keyed by the English, and picking the browser's language |
 

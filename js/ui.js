@@ -447,9 +447,9 @@
     renderer.minCell = narrow ? TOUCH_CELL : 0;
     document.querySelector('.board').classList.toggle('pan', narrow);
     if (narrow && !settings.panelFolded) {
-      const inner = wrap.clientWidth - 24;
+      const inner = wrap.clientWidth - 4;
       const cell = Math.max(TOUCH_CELL, inner / track.W);
-      wrap.style.height = Math.round(Math.min(track.H * cell, window.innerHeight * 0.58) + 24) + 'px';
+      wrap.style.height = Math.round(Math.min(track.H * cell, window.innerHeight * 0.58) + 4) + 'px';
     } else {
       wrap.style.height = '';
     }
@@ -460,7 +460,7 @@
     const board = document.querySelector('.board');
     if (!board.classList.contains('pan')) return;
     const c = renderer.cell;
-    const gx = (p.x + p.vx * 0.75) * c, gy = (p.y + p.vy * 0.75) * c;
+    const gx = renderer.ox + (p.x + p.vx * 0.75) * c, gy = renderer.oy + (p.y + p.vy * 0.75) * c;
     const w = board.clientWidth, h = board.clientHeight;
     const inX = gx - board.scrollLeft, inY = gy - board.scrollTop;
     const margin = Math.max(3 * c, Math.hypot(p.vx, p.vy) * c * 0.6 + 2 * c);

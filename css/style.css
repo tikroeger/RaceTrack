@@ -277,7 +277,8 @@ main { flex: 1 0 auto; display: flex; flex-direction: column; }
   gap: 16px;
   padding: 16px;
   min-height: 0;
-  height: calc(100vh - 100px);
+  height: calc(100vh - 106px); /* header and footer */
+  flex: none; /* a fixed height: a long side panel scrolls instead of stretching the board */
 }
 
 .board-wrap {
@@ -288,7 +289,7 @@ main { flex: 1 0 auto; display: flex; flex-direction: column; }
   border: 2px solid var(--ink);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
-  padding: 10px;
+  overflow: hidden;
   display: flex;
 }
 .board {
@@ -300,7 +301,7 @@ main { flex: 1 0 auto; display: flex; flex-direction: column; }
   justify-content: center;
   overflow: hidden;
 }
-#board { display: block; border-radius: 4px; touch-action: manipulation; }
+#board { display: block; touch-action: manipulation; }
 /* small screens: the board keeps tappable squares and pans */
 .board.pan { display: block; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 .board.pan #board { margin: 0 auto; }

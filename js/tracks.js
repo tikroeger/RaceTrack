@@ -37,6 +37,7 @@
   const TRACKS = [
     {
       id: 'oval',
+      theme: 'park',
       name: 'Sunday Oval',
       difficulty: 1,
       blurb: 'Two long straights and two wide bends. Learn to brake before the turn.',
@@ -45,6 +46,7 @@
     },
     {
       id: 'kidney',
+      theme: 'park',
       name: 'Kidney Bean',
       difficulty: 1,
       blurb: 'A roomy loop with a cheeky inward kink on the back straight.',
@@ -57,6 +59,7 @@
     },
     {
       id: 'riverside',
+      theme: 'park', water: 'river',
       name: 'Riverside GP',
       difficulty: 2,
       blurb: 'A proper circuit: tight hairpin, a quick chicane and a long back straight.',
@@ -70,6 +73,7 @@
     },
     {
       id: 'serpentine',
+      theme: 'forest',
       name: 'Serpentine',
       difficulty: 2,
       blurb: 'Snake through three switchbacks, then let it fly on the sweeping return.',
@@ -83,6 +87,7 @@
     },
     {
       id: 'needle',
+      theme: 'park',
       name: "Needle's Eye",
       difficulty: 3,
       blurb: 'Fast and wide until it is not: two squeezes barely three squares across.',
@@ -95,6 +100,7 @@
     },
     {
       id: 'alpine',
+      theme: 'snow',
       name: 'Alpine Pass',
       difficulty: 3,
       blurb: 'Three stacked hairpins down the mountain, then a long climb back up.',
@@ -108,6 +114,7 @@
     },
     {
       id: 'teeth',
+      theme: 'canyon',
       name: "Devil's Teeth",
       difficulty: 4,
       blurb: 'A narrow meander of square bends. Patience wins; speed puts you in the wall.',
@@ -128,6 +135,7 @@
     // ---------------------------------------------------- tracks with features
     {
       id: 'harbour',
+      theme: 'harbour',
       name: 'Harbour Slick',
       difficulty: 2,
       blurb: 'Boost pads along the quay, and oil spilt right where you want to brake.',
@@ -144,6 +152,7 @@
     },
     {
       id: 'frozen',
+      theme: 'snow',
       name: 'Frozen Lake',
       difficulty: 3,
       blurb: 'The big bend is sheet ice: no diagonal steering. Gravel traps catch the brave.',
@@ -160,6 +169,7 @@
     },
     {
       id: 'bridge',
+      theme: 'forest',
       name: 'Bridge Out',
       difficulty: 3,
       blurb: 'The bridge is down: hit the ramp fast enough to fly the gap, then slalom the tyre stacks.',
@@ -176,6 +186,7 @@
     },
     {
       id: 'pinball',
+      theme: 'fun',
       name: 'Pinball Park',
       difficulty: 2,
       blurb: 'A wide arena full of bumpers. Pick a lane, grab a boost, mind the posts.',
@@ -194,6 +205,7 @@
     // ------------------------------------------- tracks with moving hazards
     {
       id: 'meadow',
+      theme: 'meadow',
       name: 'Sheep Meadow',
       difficulty: 1,
       blurb: 'A gentle country loop, if the sheep would only stay off the road.',
@@ -205,6 +217,7 @@
     },
     {
       id: 'crossing',
+      theme: 'farm',
       name: 'Level Crossing',
       difficulty: 2,
       blurb: 'The railway cuts the track twice. Watch the lights: the train waits for nobody.',
@@ -218,6 +231,7 @@
     },
     {
       id: 'rockfall',
+      theme: 'mountain',
       name: 'Rockfall Pass',
       difficulty: 3,
       blurb: 'A narrow mountain road where boulders roll down at you. Read their line and dodge.',
